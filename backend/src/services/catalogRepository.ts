@@ -39,6 +39,11 @@ export interface CatalogRepository {
     itemId: string
   ): Promise<CatalogItem | undefined>;
   insertCustomItem(clubId: string, item: CatalogItem): Promise<CatalogItem>;
+  updateItemStock(
+    clubId: string,
+    itemId: string,
+    stock: number | null
+  ): Promise<CatalogItem | null>;
   removeItem(clubId: string, itemId: string): Promise<boolean>;
   resetClubItems(clubId: string, defaultItems: CatalogItem[]): Promise<void>;
 }
@@ -469,6 +474,26 @@ export class PostgresCatalogRepository implements CatalogRepository {
       ]
     );
 
+    return mapCatalogItemRow(res.rows[0]);
+  }
+
+  public async updateItemStock(
+    clubId: string,
+    itemId: string,
+    stock: number | null
+  ): Promise<CatalogItem | null> {
+    await this.ensureReady();
+    const res = await query<CatalogItemRow>(
+      `UPDATE catalog_items
+       SET stock = $3,
+           updated_at = NOW()
+       WHERE club_id = $1
+         AND id = $2
+         AND is_active = TRUE
+       RETURNING *`,
+      [clubId, itemId, stock]
+    );
+    if (res.rows.length === 0) return null;
     return mapCatalogItemRow(res.rows[0]);
   }
 

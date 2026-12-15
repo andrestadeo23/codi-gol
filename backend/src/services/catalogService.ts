@@ -142,6 +142,18 @@ export function createCatalogService(deps: CatalogServiceDependencies) {
     return persisted;
   }
 
+  async function updateCatalogItemStock(
+    id: string,
+    stock: number | null
+  ): Promise<CatalogItem | null> {
+    const club = await repository.getActiveClub();
+    const updated = await repository.updateItemStock(club.id, id, stock);
+    if (updated) {
+      await invalidateCatalogCache();
+    }
+    return updated;
+  }
+
   async function removeCatalogItem(id: string): Promise<boolean> {
     const club = await repository.getActiveClub();
     const removed = await repository.removeItem(club.id, id);
@@ -230,6 +242,7 @@ export function createCatalogService(deps: CatalogServiceDependencies) {
     getActiveClubProfile,
     updateActiveClubProfile,
     addCatalogItem,
+    updateCatalogItemStock,
     removeCatalogItem,
     resetCatalogToDefaults,
     findCatalogItemById,
@@ -251,6 +264,8 @@ export const getActiveClubProfile = defaultCatalogService.getActiveClubProfile;
 export const updateActiveClubProfile =
   defaultCatalogService.updateActiveClubProfile;
 export const addCatalogItem = defaultCatalogService.addCatalogItem;
+export const updateCatalogItemStock =
+  defaultCatalogService.updateCatalogItemStock;
 export const removeCatalogItem = defaultCatalogService.removeCatalogItem;
 export const resetCatalogToDefaults =
   defaultCatalogService.resetCatalogToDefaults;

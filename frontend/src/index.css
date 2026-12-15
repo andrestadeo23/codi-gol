@@ -1242,3 +1242,26 @@ button:disabled {
   border-radius: 10px;
   font-size: 0.85rem;
 }
+
+
+/* ==================== STOCK / SOLD-OUT STATES ==================== */
+.item-card.sold-out {
+  opacity: 0.62;
+  border-color: rgba(239, 68, 68, 0.35);
+}
+
+.badge-soldout {
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 0.2rem 0.55rem;
+  border-radius: 999px;
+  background: rgba(239, 68, 68, 0.18);
+  border: 1px solid rgba(239, 68, 68, 0.45);
+  color: #fecaca;
+}
+
+.meta-chip-soldout {
+  color: #fca5a5;
+  border-color: rgba(239, 68, 68, 0.4);
+  background: rgba(239, 68, 68, 0.12);
+}

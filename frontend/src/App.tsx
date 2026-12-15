@@ -189,6 +189,9 @@ export function App() {
     } catch (error) {
       if (error instanceof ApiClientError) {
         setCheckoutError(`[${error.code}] ${error.message}`);
+        if (error.code === 'INSUFFICIENT_STOCK') {
+          void loadCatalog(true);
+        }
       } else {
         setCheckoutError(
           'No se pudo crear la orden. La Idempotency-Key se conservó para reintentar sin duplicar cobros.'
@@ -206,12 +209,16 @@ export function App() {
     setReplayedFromRedis(res.replayedFromRedis);
   };
 
-  const handleOrderUpdated = useCallback((updated: OrderDTO) => {
-    setActiveOrder(updated);
-    if (updated.status === 'PAID' && updated.redemptionToken) {
-      setPasses(saveOfflinePassFromOrder(updated));
-    }
-  }, []);
+  const handleOrderUpdated = useCallback(
+    (updated: OrderDTO) => {
+      setActiveOrder(updated);
+      if (updated.status === 'PAID' && updated.redemptionToken) {
+        setPasses(saveOfflinePassFromOrder(updated));
+        void loadCatalog(true);
+      }
+    },
+    [loadCatalog]
+  );
 
   const handleCloseModal = () => {
     if (activeOrder && activeOrder.status !== 'PENDING_PAYMENT') {

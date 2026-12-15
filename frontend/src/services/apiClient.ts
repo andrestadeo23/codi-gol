@@ -217,6 +217,34 @@ export async function createCatalogItem(
   return data;
 }
 
+export async function updateCatalogItemStock(
+  itemId: string,
+  stock: number | null
+): Promise<{ item: CatalogItem; catalog: CatalogResponse }> {
+  const res = await fetch(
+    `${API_BASE}/api/v1/catalog/items/${encodeURIComponent(itemId)}/stock`,
+    {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        ...getAuthHeaders(),
+      },
+      body: JSON.stringify({ stock }),
+    }
+  );
+
+  if (!res.ok) {
+    await parseErrorResponse(res);
+  }
+
+  const data = (await res.json()) as {
+    item: CatalogItem;
+    catalog: CatalogResponse;
+  };
+  saveCachedCatalog(data.catalog, null);
+  return data;
+}
+
 export async function deleteCatalogItem(
   itemId: string
 ): Promise<CatalogResponse> {

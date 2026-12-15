@@ -1,6 +1,8 @@
+import type { PoolClient } from 'pg';
 import { env } from '../config/env.js';
 import { query, withTransaction } from '../db/pool.js';
 import type {
+  CatalogItem,
   OrderItemInput,
   OrderItemSnapshot,
   OrderRecord,
@@ -19,6 +21,7 @@ import {
   ensureCatalogPersistenceReady,
   findCatalogItemById,
   getActiveClubProfile,
+  invalidateCatalogCache,
 } from './catalogService.js';
 import { peyClient } from './peyClient.js';
 import {
@@ -95,6 +98,97 @@ function summarizeItems(items: OrderItemSnapshot[]): string {
   return items.map((item) => `${item.quantity}x ${item.name}`).join(', ');
 }
 
+export interface AggregatedItemQuantity {
+  catalogItemId: string;
+  quantity: number;
+}
+
+/**
+ * Agrupa cantidades por `catalogItemId` ordenadas alfabéticamente para validar stock
+ * sin bypass por ítems repetidos y prevenir deadlocks en locks `FOR UPDATE`.
+ */
+export function aggregateItemQuantities(
+  items: Array<{ catalogItemId: string; quantity: number }>
+): AggregatedItemQuantity[] {
+  const map = new Map<string, number>();
+  for (const item of items) {
+    map.set(
+      item.catalogItemId,
+      (map.get(item.catalogItemId) ?? 0) + item.quantity
+    );
+  }
+  return Array.from(map.entries())
+    .map(([catalogItemId, quantity]) => ({ catalogItemId, quantity }))
+    .sort((a, b) => a.catalogItemId.localeCompare(b.catalogItemId));
+}
+
+export function assertStockAvailability(
+  aggregated: AggregatedItemQuantity[],
+  catalogItemsById: Map<string, CatalogItem>
+): void {
+  for (const entry of aggregated) {
+    const item = catalogItemsById.get(entry.catalogItemId);
+    if (!item || typeof item.stock !== 'number') continue;
+
+    if (item.stock <= 0 || entry.quantity > item.stock) {
+      throw new DomainError(
+        'INSUFFICIENT_STOCK',
+        item.stock <= 0
+          ? `«${item.name}» se encuentra agotado.`
+          : `Solo quedan ${item.stock} unidades disponibles de «${item.name}» (solicitaste ${entry.quantity}).`,
+        409,
+        {
+          catalogItemId: item.id,
+          name: item.name,
+          available: item.stock,
+          requested: entry.quantity,
+        }
+      );
+    }
+  }
+}
+
+async function decrementOrderStockInTransaction(
+  client: PoolClient,
+  clubId: string,
+  items: OrderItemSnapshot[]
+): Promise<boolean> {
+  const aggregated = aggregateItemQuantities(items);
+  let updatedAny = false;
+
+  for (const entry of aggregated) {
+    const locked = await client.query<{ id: string; stock: number | null }>(
+      `SELECT id, stock
+       FROM catalog_items
+       WHERE club_id = $1 AND id = $2
+       FOR UPDATE`,
+      [clubId, entry.catalogItemId]
+    );
+
+    if (locked.rows.length === 0 || locked.rows[0].stock === null) {
+      continue;
+    }
+
+    const currentStock = locked.rows[0].stock;
+    if (currentStock < entry.quantity) {
+      console.warn(
+        `[Stock Alert] Pago aprobado con stock ajustado a 0 (club=${clubId}, item=${entry.catalogItemId}, stockPrevio=${currentStock}, solicitado=${entry.quantity})`
+      );
+    }
+
+    await client.query(
+      `UPDATE catalog_items
+       SET stock = GREATEST(0, stock - $3),
+           updated_at = NOW()
+       WHERE club_id = $1 AND id = $2 AND stock IS NOT NULL`,
+      [clubId, entry.catalogItemId, entry.quantity]
+    );
+    updatedAny = true;
+  }
+
+  return updatedAny;
+}
+
 /**
  * Motor transaccional unificado (TICKET y CONCESSION):
  * 1. Valida catálogo y calcula monto autoritativo en servidor.
@@ -105,12 +199,30 @@ function summarizeItems(items: OrderItemSnapshot[]): string {
 export async function createOrder(
   input: CreateOrderInput
 ): Promise<{ order: OrderPublicDTO; created: boolean }> {
+  // Red de seguridad en BD si Redis fue reiniciado entre reintentos del cliente
+  await ensureCatalogPersistenceReady();
+  const existingByKey = await query<OrderRecord>(
+    `SELECT * FROM orders WHERE idempotency_key = $1`,
+    [input.idempotencyKey]
+  );
+
+  if (existingByKey.rows.length > 0) {
+    return { order: toOrderDTO(existingByKey.rows[0]), created: false };
+  }
+
   const club = await getActiveClubProfile();
   const snapshots: OrderItemSnapshot[] = [];
   const subtotalCentsList: number[] = [];
+  const catalogItemsById = new Map<string, CatalogItem>();
 
   for (const item of input.items) {
-    const catalogItem = await findCatalogItemById(item.catalogItemId, club.id);
+    let catalogItem = catalogItemsById.get(item.catalogItemId);
+    if (!catalogItem) {
+      catalogItem = await findCatalogItemById(item.catalogItemId, club.id);
+      if (catalogItem) {
+        catalogItemsById.set(item.catalogItemId, catalogItem);
+      }
+    }
     if (!catalogItem) {
       throw new DomainError(
         'CATALOG_ITEM_NOT_FOUND',
@@ -144,6 +256,9 @@ export async function createOrder(
     });
   }
 
+  // Validación previa de inventario antes de generar cobro CoDi en Pey
+  assertStockAvailability(aggregateItemQuantities(input.items), catalogItemsById);
+
   const totalAmountCents = sumCents(subtotalCentsList);
   if (totalAmountCents <= 0) {
     throw new DomainError(
@@ -154,16 +269,6 @@ export async function createOrder(
   }
   const totalAmountDecimal = centsToDecimalString(totalAmountCents);
   const totalAmount = centsToAmount(totalAmountCents);
-
-  // Red de seguridad en BD si Redis fue reiniciado entre reintentos del cliente
-  const existingByKey = await query<OrderRecord>(
-    `SELECT * FROM orders WHERE idempotency_key = $1`,
-    [input.idempotencyKey]
-  );
-
-  if (existingByKey.rows.length > 0) {
-    return { order: toOrderDTO(existingByKey.rows[0]), created: false };
-  }
 
   const expiresAt = new Date(
     Date.now() + env.orderExpirationSeconds * 1000
@@ -363,7 +468,9 @@ export interface ProcessWebhookResult {
 export async function processPeyWebhook(
   payload: PeyWebhookPayload
 ): Promise<ProcessWebhookResult> {
-  return withTransaction(async (client) => {
+  let stockChanged = false;
+
+  const result = await withTransaction<ProcessWebhookResult>(async (client) => {
     const eventInsert = await client.query<{ id: string }>(
       `INSERT INTO payment_events (
           provider_event_id,
@@ -461,8 +568,16 @@ export async function processPeyWebhook(
         [order.id, payload.paid_at ?? null, redemptionToken]
       );
 
+      if ((paidUpdate.rowCount ?? 0) > 0 && order.club_id) {
+        stockChanged = await decrementOrderStockInTransaction(
+          client,
+          order.club_id,
+          order.items
+        );
+      }
+
       return {
-        received: true,
+        received: true as const,
         duplicate: false,
         providerEventId: payload.event_id,
         order: toOrderDTO(paidUpdate.rows[0] ?? order),
@@ -481,12 +596,18 @@ export async function processPeyWebhook(
     );
 
     return {
-      received: true,
+      received: true as const,
       duplicate: false,
       providerEventId: payload.event_id,
       order: toOrderDTO(failedUpdate.rows[0] ?? order),
     };
   });
+
+  if (stockChanged) {
+    await invalidateCatalogCache();
+  }
+
+  return result;
 }
 
 export interface RedeemResult {

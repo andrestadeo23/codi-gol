@@ -33,6 +33,27 @@ export function CatalogView({
     setSelectedCategory('ALL');
   }, [section]);
 
+  // Si cambia el stock tras una compra o actualización, ajustamos cantidades seleccionadas
+  useEffect(() => {
+    setQuantities((prev) => {
+      let changed = false;
+      const next: Record<string, number> = {};
+      for (const [id, qty] of Object.entries(prev)) {
+        const found = items.find((i) => i.id === id);
+        if (!found) {
+          changed = true;
+          continue;
+        }
+        const maxQty =
+          typeof found.stock === 'number' ? Math.min(10, found.stock) : 10;
+        const clamped = Math.max(0, Math.min(maxQty, qty));
+        if (clamped !== qty) changed = true;
+        if (clamped > 0) next[id] = clamped;
+      }
+      return changed ? next : prev;
+    });
+  }, [items]);
+
   const categories = useMemo(() => {
     const unique = Array.from(new Set(items.map((item) => item.category)));
     return unique;
@@ -43,14 +64,16 @@ export function CatalogView({
     return items.filter((item) => item.category === selectedCategory);
   }, [items, selectedCategory]);
 
-  const updateQty = (id: string, delta: number) => {
+  const updateQty = (item: CatalogItem, delta: number) => {
+    const maxQty =
+      typeof item.stock === 'number' ? Math.min(10, item.stock) : 10;
     setQuantities((prev) => {
-      const next = Math.max(0, Math.min(10, (prev[id] ?? 0) + delta));
+      const next = Math.max(0, Math.min(maxQty, (prev[item.id] ?? 0) + delta));
       const copy = { ...prev };
       if (next === 0) {
-        delete copy[id];
+        delete copy[item.id];
       } else {
-        copy[id] = next;
+        copy[item.id] = next;
       }
       return copy;
     });
@@ -155,14 +178,19 @@ export function CatalogView({
         <div className="cards-grid">
           {visibleItems.map((item) => {
             const qty = quantities[item.id] ?? 0;
+            const isSoldOut = typeof item.stock === 'number' && item.stock <= 0;
+            const maxQty =
+              typeof item.stock === 'number' ? Math.min(10, item.stock) : 10;
             return (
               <article
                 key={item.id}
-                className={`item-card ${qty > 0 ? 'selected' : ''}`}
+                className={`item-card ${qty > 0 ? 'selected' : ''} ${isSoldOut ? 'sold-out' : ''}`}
               >
                 <div className="item-card-top">
                   <span className="category-pill">{item.category}</span>
-                  {item.badge ? (
+                  {isSoldOut ? (
+                    <span className="badge-soldout">Agotado</span>
+                  ) : item.badge ? (
                     <span className="badge-accent">{item.badge}</span>
                   ) : null}
                 </div>
@@ -183,7 +211,11 @@ export function CatalogView({
                     <span className="meta-chip">👕 {item.meta.sizes}</span>
                   ) : null}
                   {typeof item.stock === 'number' ? (
-                    <span className="meta-chip">Disponibles: {item.stock}</span>
+                    <span
+                      className={`meta-chip ${isSoldOut ? 'meta-chip-soldout' : ''}`}
+                    >
+                      {isSoldOut ? 'Sin existencias' : `Disponibles: ${item.stock}`}
+                    </span>
                   ) : null}
                 </div>
 
@@ -193,7 +225,7 @@ export function CatalogView({
                     <button
                       type="button"
                       className="btn-icon"
-                      onClick={() => updateQty(item.id, -1)}
+                      onClick={() => updateQty(item, -1)}
                       disabled={qty === 0}
                       aria-label={`Quitar ${item.name}`}
                     >
@@ -203,7 +235,8 @@ export function CatalogView({
                     <button
                       type="button"
                       className="btn-icon"
-                      onClick={() => updateQty(item.id, 1)}
+                      onClick={() => updateQty(item, 1)}
+                      disabled={isSoldOut || qty >= maxQty}
                       aria-label={`Agregar ${item.name}`}
                     >
                       +

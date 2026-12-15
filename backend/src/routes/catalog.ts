@@ -7,6 +7,7 @@ import {
   removeCatalogItem,
   resetCatalogToDefaults,
   updateActiveClubProfile,
+  updateCatalogItemStock,
 } from '../services/catalogService.js';
 
 export const catalogRouter = Router();
@@ -36,6 +37,10 @@ const createItemSchema = z.object({
   badge: z.string().trim().max(30).optional(),
   stock: z.coerce.number().int().min(1).max(100000).optional(),
   pickupOrGate: z.string().trim().max(80).optional(),
+});
+
+const updateStockSchema = z.object({
+  stock: z.union([z.coerce.number().int().min(0).max(100000), z.null()]),
 });
 
 /**
@@ -105,6 +110,41 @@ catalogRouter.post('/items', requireAdmin, async (req, res, next) => {
     const item = await addCatalogItem(parsed.data);
     const { catalog } = await getCatalogWithCache();
     res.status(201).json({ item, catalog });
+  } catch (error) {
+    next(error);
+  }
+});
+
+/**
+ * PATCH /api/v1/catalog/items/:id/stock
+ * Permite al administrador ajustar o reabastecer el inventario de un artículo (null = ilimitado).
+ */
+catalogRouter.patch('/items/:id/stock', requireAdmin, async (req, res, next) => {
+  try {
+    const parsed = updateStockSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        error: 'VALIDATION_ERROR',
+        message: 'Debes enviar stock (entero >= 0) o null para stock ilimitado.',
+        issues: parsed.error.flatten(),
+      });
+      return;
+    }
+
+    const itemId = Array.isArray(req.params.id)
+      ? req.params.id[0]
+      : req.params.id;
+    const item = await updateCatalogItemStock(itemId, parsed.data.stock);
+    if (!item) {
+      res.status(404).json({
+        error: 'CATALOG_ITEM_NOT_FOUND',
+        message: 'No se encontró el artículo solicitado en el catálogo.',
+      });
+      return;
+    }
+
+    const { catalog } = await getCatalogWithCache();
+    res.status(200).json({ item, catalog });
   } catch (error) {
     next(error);
   }

@@ -124,6 +124,22 @@ class InMemoryCatalogRepository implements CatalogRepository {
     return { ...item };
   }
 
+  async updateItemStock(
+    clubId: string,
+    itemId: string,
+    stock: number | null
+  ): Promise<CatalogItem | null> {
+    const entries = this.itemsByClub.get(clubId) ?? [];
+    const target = entries.find((e) => e.item.id === itemId && e.isActive);
+    if (!target) return null;
+    if (stock === null) {
+      delete target.item.stock;
+    } else {
+      target.item.stock = stock;
+    }
+    return { ...target.item };
+  }
+
   async removeItem(clubId: string, itemId: string): Promise<boolean> {
     const entries = this.itemsByClub.get(clubId) ?? [];
     const target = entries.find((e) => e.item.id === itemId && e.isActive);
@@ -326,4 +342,27 @@ test('rechaza presetId inexistente con ClubNotFoundError (404) y oculta ítem de
   );
   const testItem = await service.findCatalogItemById(DEV_TEST_ITEM_ID);
   assert.equal(testItem, undefined);
+});
+
+test('updateCatalogItemStock ajusta inventario y limpia caché Redis', async () => {
+  const repository = new InMemoryCatalogRepository();
+  const cache = new InMemoryCacheMock();
+  const service = createCatalogService({
+    repository,
+    cacheStore: cache,
+    isProduction: false,
+  });
+
+  await service.getCatalogWithCache();
+  assert.equal(cache.store.size, 1);
+
+  const updated = await service.updateCatalogItemStock('tkt-palco-club', 3);
+  assert.equal(updated?.stock, 3);
+  assert.equal(cache.store.size, 0);
+
+  const unlimited = await service.updateCatalogItemStock('tkt-palco-club', null);
+  assert.equal(unlimited?.stock, undefined);
+
+  const missing = await service.updateCatalogItemStock('inexistente', 10);
+  assert.equal(missing, null);
 });
