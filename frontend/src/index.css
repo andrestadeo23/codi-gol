@@ -1265,3 +1265,34 @@ button:disabled {
   border-color: rgba(239, 68, 68, 0.4);
   background: rgba(239, 68, 68, 0.12);
 }
+
+
+.admin-item-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.stock-quick-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.stock-input {
+  width: 70px;
+  padding: 0.34rem 0.45rem;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: rgba(15, 23, 42, 0.85);
+  color: var(--text);
+  font-size: 0.82rem;
+  font-family: inherit;
+  text-align: center;
+}
+
+.stock-input:focus {
+  outline: none;
+  border-color: var(--club-accent);
+}

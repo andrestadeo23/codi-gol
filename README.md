@@ -1,144 +1,111 @@
-# ⚽ CoDi Gol — Boletos Digitales y Pedidos Express en Estadio con CoDi vía Pey
+# ⚽ CoDi Gol — Plataforma Marca Blanca para Clubes y Estadios con CoDi vía Pey
 
-> **Tagline:** Compra tus boletos, entra sin filas y pide tus alimentos y bebidas directo desde tu asiento pagando al instante con CoDi vía Pey, sin comisiones de tarjeta ni cobros duplicados.
+> **Tagline:** Compra boletos, pide alimentos y bebidas desde tu asiento y adquiere souvenirs oficiales del club pagando al instante con CoDi vía Pey (0% comisión), con persistencia en PostgreSQL, pases QR offline y control atómico de inventario y accesos.
 
 ---
 
-## 🎯 Contexto para el Asistente / Agente de Código (Antigravity IDE)
+## ✨ Capacidades Principales
 
-Este repositorio implementa **CoDi Gol**, un MVP de hackathon para pagos inmediatos en eventos deportivos utilizando **CoDi a través de la API de Pey**.
-
-**Instrucciones clave para generación de código:**
-
-1. Mantener un **motor transaccional unificado**: tanto los boletos de acceso (`TICKET`) como los pedidos de alimentos y bebidas (`CONCESSION`) usan exactamente el mismo flujo de estado (`PENDING_PAYMENT` -> `PAID` -> `REDEEMED` | `EXPIRED`).
-2. Implementar **idempotencia estricta de extremo a extremo** (`Idempotency-Key` en cliente/API + locks atómicos en caché + índice único en webhooks de Pey) para garantizar **cero cobros duplicados** bajo picos de tráfico o pérdida de señal.
-3. Priorizar resiliencia ante baja conectividad en estadio (**Cache-First** en catálogo y almacenamiento local de tokens QR firmados criptográficamente).
-4. Incluir un **simulador de Webhook de Pey** en modo desarrollo/demo para poder probar pagos aprobados, rechazados y reenvíos duplicados sin depender de aprobaciones bancarias manuales en vivo.
+- **Plataforma Marca Blanca Multi-Club:** Presets configurables por club/estadio (`Atlético Metropolitano`, `Rayos del Norte FC`, `Deportivo Pacífico FC`), colores dinámicos, emblema y evento activos persistidos en PostgreSQL.
+- **3 Canales de Venta Unificados:** **Entradas** (`TICKET`), **Alimentos y Bebidas** (`FOOD_DRINK`) y **Souvenirs Oficiales** (`SOUVENIR`) sobre el mismo motor transaccional (`PENDING_PAYMENT` → `PAID` → `REDEEMED` | `EXPIRED` | `FAILED`).
+- **Idempotencia en 4 Capas:** `Idempotency-Key` en cliente, lock atómico en Redis, tabla `payment_events` con `UNIQUE(provider_event_id)` (Standard Webhooks de Pey) y redención atómica de un solo uso en PostgreSQL.
+- **Control Real de Inventario:** Validación previa al checkout (`409 INSUFFICIENT_STOCK`), descuento atómico dentro de la transacción de pago aprobado (`FOR UPDATE`, sin doble descuento ante webhooks duplicados) y reabastecimiento rápido desde el Panel Admin.
+- **Autenticación y Roles (RBAC):** Tokens firmados HMAC-SHA256 (`CGA1...`) con roles `ADMIN` (Panel del Club, branding, catálogo, inventario y tablero de ventas) y `STAFF` (Escáner Operativo de puertas/barra/tienda), manteniendo la Tienda del Aficionado 100% pública.
+- **Resiliencia Offline en Estadio:** Catálogo Cache-First (`Redis` + `ETag 304` + `localStorage`) y pases QR firmados (`CG1...`) guardados localmente en el dispositivo del aficionado.
 
 ---
 
 ## 🏗️ Arquitectura del Sistema
 
 ```text
-[App Aficionado (PWA / React)]
-       │
-       ├── 1. GET /catalog (Cache-First: LocalStorage + Redis)
-       ├── 2. POST /orders (Header: Idempotency-Key: <UUIDv4>)
-       │          │
-       │          ▼
-       │   [Backend API] ──► [Redis: Lock idemp:{key}]
-       │          │
-       │          ├──► Crea Order (PENDING_PAYMENT) en PostgreSQL
-       │          └──► Llama API de Pey -> Genera Cobro CoDi (QR / Push)
-       │
-       ├── 3. Webhook POST /webhooks/pey (Idempotente por pey_event_id / folio)
-       │          │
-       │          ├──► Valida firma/autenticación de Pey
-       │          ├──► Transacción atómica -> Order pasa a PAID
-       │          └──► Firma Token de Redención (JWT / HMAC-SHA256)
-       │
-       └── 4. GET /orders/:id/pass -> Guarda QR firmado en caché offline
-                  │
-                  ▼
-[App Staff / Escáner] ──► POST /redeem (Update atómico: PAID -> REDEEMED)
+[PWA Aficionado / Panel Admin / Escáner Staff (React + Vite)]
+        │
+        ├── 1. GET  /api/v1/catalog             (PostgreSQL -> Redis + ETag 304 + Cache-First)
+        ├── 2. POST /api/v1/orders              (Header: Idempotency-Key + validación de stock)
+        │          │
+        │          ▼
+        │   [Backend API] ──► [Redis: Lock idemp:{key} + Rate Limiters]
+        │          │
+        │          ├──► Crea Order (PENDING_PAYMENT, club_id) en PostgreSQL
+        │          └──► Llama API de Pey -> Genera Cobro CoDi (QR / Push)
+        │
+        ├── 3. POST /api/v1/webhooks/pey        (Standard Webhooks HMAC + idempotencia)
+        │          │
+        │          ├──► Transacción atómica -> Order pasa a PAID
+        │          ├──► Descuenta stock de catalog_items + invalida caché Redis
+        │          └──► Firma Token de Redención QR (HMAC-SHA256)
+        │
+        ├── 4. GET  /api/v1/orders/:id/pass     (Guarda QR firmado offline en el dispositivo)
+        ├── 5. POST /api/v1/auth/login          (Emite Bearer token HMAC para ADMIN o STAFF)
+        ├── 6. Panel Admin (Rol ADMIN)          (Branding, CRUD catálogo, PATCH stock, GET orders)
+        └── 7. Escáner Staff (Rol STAFF|ADMIN)  ──► POST /api/v1/redeem (PAID -> REDEEMED atómico)
 ```
 
 ---
 
-## 🛡️ Pilares Técnicos (Anti-Duplicados y Resiliencia)
+## 🗄️ Modelo de Datos (PostgreSQL)
 
-### 1. Idempotencia en 4 Capas
+El esquema base vive en [`backend/db/init.sql`](backend/db/init.sql) y además se aplica/siembra automáticamente de forma idempotente al arrancar el backend mediante [`backend/src/db/schema.ts`](backend/src/db/schema.ts):
 
-- **Capa Cliente:** El frontend genera un `UUID v4` por intención de compra y lo envía en el header `Idempotency-Key`. Si hay timeout o doble clic en medio tiempo, reintenta con la **misma llave**.
-- **Capa Caché (Redis):** Al recibir `POST /orders`, se ejecuta `SET idemp:{key} PROCESSING NX EX 300`. Si ya existe en progreso, responde `409 Conflict`; si ya terminó, retorna la respuesta original cacheada sin volver a invocar la API de Pey.
-- **Capa Webhook Pey:** Registro de notificaciones entrantes en tabla `payment_events` con restricción `UNIQUE(provider_event_id)` (`INSERT ... ON CONFLICT DO NOTHING`). Si Pey reenvía un webhook, se ignora de forma segura tras responder `200 OK`.
-- **Capa Redención (Puerta / Barra):** Cambio de estado atómico en base de datos:
-  ```sql
-  UPDATE orders
-  SET status = 'REDEEMED', redeemed_at = NOW()
-  WHERE id = $1 AND status = 'PAID'
-  RETURNING id;
-  ```
-  Si `rowCount === 0`, el QR ya fue utilizado o no está pagado y se rechaza al instante.
-
-### 2. Caching para Saturación de Red en Estadio
-
-- **Catálogo (Partidos, Zonas, Menú de Bebidas/Comida):** Servido desde Redis con invalidación por evento y cacheado en el cliente para navegación instantánea.
-- **Pase Digital Offline-Ready:** Una vez confirmada la orden como `PAID`, el token QR firmado (`order_id`, `type`, `items_summary`, `nonce`, `exp`) se persiste localmente en el dispositivo del usuario para mostrarse en el túnel o barra incluso en modo avión / sin datos.
+- **`clubs`**: perfiles marca blanca de clubes y estadios (`club_name`, `stadium_name`, `primary_color`, `accent_color`, `is_active` con índice único parcial para garantizar un único club activo).
+- **`catalog_items`**: productos aislados por club (`PRIMARY KEY (club_id, id)`), sección (`TICKET`, `FOOD_DRINK`, `SOUVENIR`), precio, `stock` (nullable para ilimitado, `CHECK (stock >= 0)`), metadatos y soft-delete de defaults.
+- **`orders`**: órdenes con `idempotency_key` único, `club_id`, snapshot JSONB de artículos, monto total, `pey_charge_id`, `codi_payload`, `redemption_token` y timestamps de ciclo de vida.
+- **`payment_events`**: bitácora idempotente de webhooks de Pey con `UNIQUE(provider_event_id)`.
 
 ---
 
-## 🗄️ Modelo de Datos Base (PostgreSQL)
+## 🔌 Contratos de API
 
-```sql
-CREATE TABLE orders (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    idempotency_key VARCHAR(64) UNIQUE NOT NULL,
-    order_type VARCHAR(20) NOT NULL CHECK (order_type IN ('TICKET', 'CONCESSION')),
-    customer_name VARCHAR(120) NOT NULL,
-    items JSONB NOT NULL,
-    total_amount NUMERIC(10, 2) NOT NULL,
-    status VARCHAR(20) NOT NULL DEFAULT 'PENDING_PAYMENT'
-        CHECK (status IN ('PENDING_PAYMENT', 'PAID', 'REDEEMED', 'EXPIRED', 'FAILED')),
-    pey_charge_id VARCHAR(120) UNIQUE,
-    codi_payload TEXT,
-    redemption_token TEXT,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    paid_at TIMESTAMPTZ,
-    redeemed_at TIMESTAMPTZ,
-    expires_at TIMESTAMPTZ NOT NULL
-);
-
-CREATE TABLE payment_events (
-    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    provider_event_id VARCHAR(120) UNIQUE NOT NULL,
-    pey_charge_id VARCHAR(120) NOT NULL,
-    event_type VARCHAR(50) NOT NULL,
-    raw_payload JSONB NOT NULL,
-    processed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-```
+| Método   | Endpoint                              | Acceso            | Descripción                                               |
+| :------- | :------------------------------------ | :---------------- | :-------------------------------------------------------- |
+| `GET`    | `/health`                             | Público           | Estado del servicio y dependencias (`postgres`, `redis`)  |
+| `GET`    | `/api/v1/catalog`                     | Público           | Club activo, presets, entradas, alimentos y souvenirs     |
+| `POST`   | `/api/v1/orders`                      | Público           | Crea orden idempotente, valida stock y genera cobro CoDi  |
+| `GET`    | `/api/v1/orders/:id`                  | Público           | Consulta estado de pago y token QR de la orden            |
+| `GET`    | `/api/v1/orders/:id/pass`             | Público           | Obtiene el pase digital offline-ready firmado             |
+| `POST`   | `/api/v1/webhooks/pey`                | Standard Webhooks | Procesa confirmación de pago, descuenta stock y firma QR  |
+| `POST`   | `/api/v1/dev/simulate-pey-webhook`    | Solo dev          | Simula pago aprobado/rechazado/expirado y reenvío doble   |
+| `POST`   | `/api/v1/auth/login`                  | Público (RL)      | Autentica operador (`ADMIN` o `STAFF`) y emite Bearer JWT |
+| `GET`    | `/api/v1/auth/me`                     | `STAFF` / `ADMIN` | Verifica sesión Bearer activa                             |
+| `POST`   | `/api/v1/redeem`                      | `STAFF` / `ADMIN` | Valida y quema el QR atómicamente (`PAID → REDEEMED`)     |
+| `GET`    | `/api/v1/orders`                      | `ADMIN`           | Tablero de ventas y órdenes recientes (opcional `?clubId`) |
+| `POST`   | `/api/v1/catalog/club`                | `ADMIN`           | Cambia de preset o edita branding del club activo         |
+| `POST`   | `/api/v1/catalog/items`               | `ADMIN`           | Publica entrada, alimento/bebida o souvenir               |
+| `PATCH`  | `/api/v1/catalog/items/:id/stock`     | `ADMIN`           | Ajusta o reabastece stock (`number >= 0` o `null`)        |
+| `DELETE` | `/api/v1/catalog/items/:id`           | `ADMIN`           | Retira un artículo del catálogo del club activo           |
+| `POST`   | `/api/v1/catalog/reset`               | `ADMIN`           | Restaura los artículos base del club activo               |
 
 ---
 
-## 🔌 Contratos de API (Endpoints Core)
+## 🚀 Arranque Local
 
-| Método | Endpoint                           | Descripción                                        | Notas Clave                            |
-| :----- | :--------------------------------- | :------------------------------------------------- | :------------------------------------- |
-| `GET`  | `/api/v1/catalog`                  | Lista partidos/boletos y menú de alimentos/bebidas | Cacheado en Redis + ETag/Cache-Control |
-| `POST` | `/api/v1/orders`                   | Crea orden y solicita cobro CoDi en Pey            | Requiere header `Idempotency-Key`      |
-| `GET`  | `/api/v1/orders/:id`               | Consulta estado de pago y obtiene token QR         | Usado para polling/reconciliación      |
-| `POST` | `/api/v1/webhooks/pey`             | Recibe confirmación de pago CoDi desde Pey         | Idempotente + firma token QR           |
-| `POST` | `/api/v1/dev/simulate-pey-webhook` | Simula pago aprobado o reenvío duplicado           | Solo habilitado fuera de producción    |
-| `POST` | `/api/v1/redeem`                   | Valida y quema el QR en acceso o barra             | Operación atómica de un solo uso       |
-
----
-
-## ⚙️ Variables de Entorno (`.env.example`)
-
-```env
-PORT=3000
-NODE_ENV=development
-
-# Base de datos y Caché
-DATABASE_URL=postgresql://postgres:postgres@localhost:5432/codigol
-REDIS_URL=redis://localhost:6379
-
-# Seguridad de Tokens QR
-QR_SIGNING_SECRET=cambia_este_secreto_hmac_256
-
-# Integración API de Pey (CoDi)
-PEY_API_BASE_URL=[https://api.sandbox.pey.mx/v1](https://api.sandbox.pey.mx/v1)
-PEY_API_KEY=tu_api_key_de_pey
-PEY_WEBHOOK_SECRET=tu_secreto_webhook_pey
-ORDER_EXPIRATION_SECONDS=300
-```
+1. **Levantar PostgreSQL y Redis con Docker:**
+   ```bash
+   npm run docker:up
+   ```
+2. **Configurar variables de entorno:** copia `.env.example` a `.env` y ajusta tus llaves de Pey (`PEY_MOCK_MODE=true` permite pruebas locales sin llamadas bancarias reales).
+   - Claves operativas por defecto en desarrollo (`NODE_ENV=development`):
+     - **Admin:** `admin-codi-2026`
+     - **Staff:** `staff-codi-2026`
+   - En `NODE_ENV=production`, el backend valida fail-fast que todos los secretos (`QR_SIGNING_SECRET`, `AUTH_TOKEN_SECRET`, `PEY_WEBHOOK_SECRET`, `PEY_API_KEY`, `ADMIN_PASSCODE`, `STAFF_PASSCODE`) sean fuertes y no usen valores por defecto.
+3. **Instalar dependencias e iniciar backend y frontend:**
+   ```bash
+   npm install
+   npm run dev:backend
+   npm run dev:frontend
+   ```
+4. **Pruebas y verificación:**
+   ```bash
+   npm --workspace backend run test
+   npm run typecheck
+   npm run build
+   ```
 
 ---
 
-## 🎬 Flujo de Demo para el Jurado (End-to-End)
+## 🎬 Flujo de Demo End-to-End
 
-1. **Compra de Boleto Digital:** El usuario selecciona partido y sección, genera su cobro CoDi vía Pey, aprueba el pago y recibe su boleto con QR guardado en caché local.
-2. **Prueba de Idempotencia (Medio Tiempo):** El usuario pide 2 bebidas + snack; se demuestra que reenviar la petición con la misma `Idempotency-Key` devuelve la misma orden/QR de Pey sin duplicar cobros.
-3. **Resiliencia Offline:** Se activa modo avión / sin red en el navegador del usuario y el pase QR sigue accesible al instante desde caché local.
-4. **Validación Atómica (Staff):** El escáner valida el QR (`PAID` -> `REDEEMED`) y bloquea cualquier segundo intento de escaneo (`409 Already Redeemed`).
+1. **Tienda del Aficionado (Pública):** Selecciona entradas, alimentos o souvenirs, genera el cobro CoDi vía Pey (con `Idempotency-Key` visible) y confirma el pago. Al aprobarse, el stock se descuenta automáticamente y el pase QR queda guardado offline.
+2. **Resiliencia Offline:** Activa modo sin conexión en el navegador y muestra el pase QR desde **Mis Pases**.
+3. **Escáner Staff (Rol `STAFF` o `ADMIN`):** Inicia sesión en **Escáner Staff**, valida el QR (`PAID → REDEEMED`) y vuelve a escanear para demostrar el bloqueo instantáneo (`409 ALREADY_REDEEMED`).
+4. **Panel del Club (Rol `ADMIN`):** Inicia sesión como administrador para ver métricas de ventas y ahorro de comisión vs. tarjeta, reabastecer stock (`+10` o cantidad exacta), publicar nuevos productos o cambiar de club/branding en vivo con persistencia en PostgreSQL.

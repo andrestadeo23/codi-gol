@@ -5,6 +5,7 @@ import {
   deleteCatalogItem,
   fetchOrdersDashboard,
   resetClubCatalog,
+  updateCatalogItemStock,
   updateClubProfile,
 } from '../services/apiClient';
 import {
@@ -48,6 +49,7 @@ export function ClubAdminView({
   const [newStock, setNewStock] = useState('50');
   const [savingItem, setSavingItem] = useState(false);
   const [busyItemId, setBusyItemId] = useState<string | null>(null);
+  const [stockDrafts, setStockDrafts] = useState<Record<string, string>>({});
 
   // Branding form state
   const [clubForm, setClubForm] = useState({
@@ -153,6 +155,34 @@ export function ClubAdminView({
       );
     } finally {
       setSavingItem(false);
+    }
+  };
+
+  const handleUpdateStock = async (item: CatalogItem, nextStock: number | null) => {
+    setBusyItemId(item.id);
+    setFeedback(null);
+    setErrorMsg(null);
+    try {
+      const { catalog: updated } = await updateCatalogItemStock(item.id, nextStock);
+      onCatalogUpdated(updated);
+      setStockDrafts((prev) => {
+        const copy = { ...prev };
+        delete copy[item.id];
+        return copy;
+      });
+      setFeedback(
+        nextStock === null
+          ? `Stock de "${item.name}" configurado como ilimitado.`
+          : `Inventario de "${item.name}" actualizado a ${nextStock} unidades.`
+      );
+    } catch (error) {
+      setErrorMsg(
+        error instanceof Error
+          ? error.message
+          : 'No se pudo actualizar el inventario del artículo.'
+      );
+    } finally {
+      setBusyItemId(null);
     }
   };
 
@@ -615,6 +645,11 @@ export function ClubAdminView({
             <div className="catalog-admin-list">
               {filteredItems.map((item) => {
                 const secMeta = getSectionLabel(item.section);
+                const isSoldOut = typeof item.stock === 'number' && item.stock <= 0;
+                const draftVal =
+                  stockDrafts[item.id] ??
+                  (typeof item.stock === 'number' ? String(item.stock) : '');
+                const isBusy = busyItemId === item.id;
                 return (
                   <div key={item.id} className="catalog-admin-row">
                     <div>
@@ -626,21 +661,81 @@ export function ClubAdminView({
                         {item.badge ? (
                           <span className="badge-accent">{item.badge}</span>
                         ) : null}
+                        <span
+                          className={`meta-chip ${isSoldOut ? 'meta-chip-soldout' : ''}`}
+                        >
+                          {typeof item.stock === 'number'
+                            ? isSoldOut
+                              ? 'Agotado (0)'
+                              : `Stock: ${item.stock}`
+                            : 'Stock: ∞'}
+                        </span>
                       </div>
                       <strong>{item.name}</strong>
                       <p className="muted" style={{ fontSize: '0.82rem' }}>
                         {item.description}
                       </p>
                     </div>
-                    <div className="qty-controls">
+                    <div className="admin-item-actions">
                       <strong className="price">${item.price.toFixed(2)} MXN</strong>
+                      <div className="stock-quick-control" aria-label={`Reabastecer ${item.name}`}>
+                        <input
+                          type="number"
+                          min="0"
+                          max="100000"
+                          className="stock-input"
+                          value={draftVal}
+                          placeholder="∞"
+                          disabled={isBusy}
+                          aria-label={`Stock de ${item.name}`}
+                          onChange={(e) =>
+                            setStockDrafts((prev) => ({
+                              ...prev,
+                              [item.id]: e.target.value,
+                            }))
+                          }
+                        />
+                        <button
+                          type="button"
+                          className="btn-secondary btn-sm"
+                          disabled={isBusy}
+                          title="Guardar stock exacto (vacío = ilimitado)"
+                          onClick={() => {
+                            const trimmed = draftVal.trim();
+                            if (trimmed === '') {
+                              void handleUpdateStock(item, null);
+                              return;
+                            }
+                            const parsed = Number.parseInt(trimmed, 10);
+                            if (Number.isFinite(parsed) && parsed >= 0) {
+                              void handleUpdateStock(item, parsed);
+                            }
+                          }}
+                        >
+                          Guardar
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-secondary btn-sm"
+                          disabled={isBusy}
+                          title="Sumar 10 unidades al inventario"
+                          onClick={() =>
+                            void handleUpdateStock(
+                              item,
+                              (typeof item.stock === 'number' ? item.stock : 0) + 10
+                            )
+                          }
+                        >
+                          +10
+                        </button>
+                      </div>
                       <button
                         type="button"
                         className="btn-danger-outline btn-sm"
-                        disabled={busyItemId === item.id}
+                        disabled={isBusy}
                         onClick={() => void handleDeleteItem(item)}
                       >
-                        {busyItemId === item.id ? 'Retirando...' : 'Retirar'}
+                        {isBusy ? 'Procesando...' : 'Retirar'}
                       </button>
                     </div>
                   </div>
