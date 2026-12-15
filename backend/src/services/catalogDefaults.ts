@@ -12,10 +12,15 @@ export const CLUB_PRESETS: ClubProfile[] = [
     eventName: 'Jornada 14 · Atlético Metropolitano vs. Real Pacífico',
     eventDate: 'Sábado · 20:00 hrs',
     emblem: 'AM',
+    logoUrl: null,
     primaryColor: '#0f766e',
     accentColor: '#10b981',
     tagline:
       'Taquilla oficial, alimentos sin filas y tienda del club con CoDi 0% comisión',
+    stadiumAddress: 'Av. Estadio Olímpico 450, Coyoacán, CDMX',
+    supportEmail: 'taquilla@atleticometropolitano.mx',
+    websiteUrl: 'https://atleticometropolitano.mx',
+    socialHandle: '@AtleticoMetroFC',
   },
   {
     id: 'club-rayos-norte',
@@ -26,10 +31,15 @@ export const CLUB_PRESETS: ClubProfile[] = [
     eventName: 'Clásico Regio · Rayos del Norte vs. Tigres del Valle',
     eventDate: 'Domingo · 19:00 hrs',
     emblem: 'RN',
+    logoUrl: null,
     primaryColor: '#1d4ed8',
     accentColor: '#38bdf8',
     tagline:
       'Experiencia digital del estadio: boletos QR, barra express y merch oficial',
+    stadiumAddress: 'Blvd. Arena Norte 1200, Guadalupe, N.L.',
+    supportEmail: 'aficion@rayosdelnorte.mx',
+    websiteUrl: 'https://rayosdelnorte.mx',
+    socialHandle: '@RayosDelNorteFC',
   },
   {
     id: 'club-pacifico',
@@ -40,10 +50,15 @@ export const CLUB_PRESETS: ClubProfile[] = [
     eventName: 'Copa Estelar · Deportivo Pacífico vs. Club Sierra',
     eventDate: 'Viernes · 21:00 hrs',
     emblem: 'DP',
+    logoUrl: null,
     primaryColor: '#b91c1c',
     accentColor: '#f59e0b',
     tagline:
       'Compra tus entradas, pide desde tu butaca y recoge souvenirs al instante',
+    stadiumAddress: 'Circuito del Puerto 880, Zapopan, Jal.',
+    supportEmail: 'contacto@deportivopacifico.mx',
+    websiteUrl: 'https://deportivopacifico.mx',
+    socialHandle: '@DepPacificoFC',
   },
 ];
 

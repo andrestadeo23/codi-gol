@@ -77,6 +77,7 @@ class InMemoryCatalogRepository implements CatalogRepository {
       ...(patch.eventName !== undefined ? { eventName: patch.eventName } : {}),
       ...(patch.eventDate !== undefined ? { eventDate: patch.eventDate } : {}),
       ...(patch.emblem !== undefined ? { emblem: patch.emblem } : {}),
+      ...(patch.logoUrl !== undefined ? { logoUrl: patch.logoUrl } : {}),
       ...(patch.primaryColor !== undefined
         ? { primaryColor: patch.primaryColor }
         : {}),
@@ -84,10 +85,35 @@ class InMemoryCatalogRepository implements CatalogRepository {
         ? { accentColor: patch.accentColor }
         : {}),
       ...(patch.tagline !== undefined ? { tagline: patch.tagline } : {}),
+      ...(patch.stadiumAddress !== undefined
+        ? { stadiumAddress: patch.stadiumAddress }
+        : {}),
+      ...(patch.supportEmail !== undefined
+        ? { supportEmail: patch.supportEmail }
+        : {}),
+      ...(patch.websiteUrl !== undefined
+        ? { websiteUrl: patch.websiteUrl }
+        : {}),
+      ...(patch.socialHandle !== undefined
+        ? { socialHandle: patch.socialHandle }
+        : {}),
     };
 
     this.clubs.set(updated.id, updated);
     return { ...updated };
+  }
+
+  async createClub(
+    profile: ClubProfile,
+    defaultItems: CatalogItem[]
+  ): Promise<ClubProfile> {
+    this.clubs.set(profile.id, { ...profile });
+    this.itemsByClub.set(
+      profile.id,
+      defaultItems.map((item) => ({ item: { ...item }, isDefault: true, isActive: true }))
+    );
+    this.activeClubId = profile.id;
+    return { ...profile };
   }
 
   async listActiveItems(clubId: string): Promise<CatalogItem[]> {
@@ -365,4 +391,39 @@ test('updateCatalogItemStock ajusta inventario y limpia caché Redis', async () 
 
   const missing = await service.updateCatalogItemStock('inexistente', 10);
   assert.equal(missing, null);
+});
+
+test('createNewClub crea club con logo y datos de contacto, lo activa y siembra catálogo propio', async () => {
+  const repository = new InMemoryCatalogRepository();
+  const cache = new InMemoryCacheMock();
+  const service = createCatalogService({
+    repository,
+    cacheStore: cache,
+    isProduction: false,
+  });
+
+  const created = await service.createNewClub({
+    clubName: 'Leones del Sur FC',
+    shortName: 'Leones Sur',
+    stadiumName: 'Estadio del Sur',
+    city: 'Puebla, Pue.',
+    eventName: 'Final Regional · Leones vs. Águilas',
+    eventDate: 'Sábado · 18:00 hrs',
+    emblem: 'LS',
+    logoUrl: 'data:image/png;base64,iVBORw0KGgo=',
+    primaryColor: '#7c3aed',
+    accentColor: '#f59e0b',
+    tagline: 'Pasión y pagos al instante con CoDi',
+    stadiumAddress: 'Av. Estadio Sur 100, Puebla',
+    supportEmail: 'hola@leonessur.mx',
+    websiteUrl: 'https://leonessur.mx',
+    socialHandle: '@LeonesSurFC',
+  });
+
+  const { catalog } = await service.getCatalogWithCache();
+  assert.equal(catalog.club.id, created.id);
+  assert.equal(catalog.club.logoUrl, 'data:image/png;base64,iVBORw0KGgo=');
+  assert.equal(catalog.club.supportEmail, 'hola@leonessur.mx');
+  assert.ok(catalog.presets.some((p) => p.id === created.id));
+  assert.ok(catalog.tickets.length > 0);
 });

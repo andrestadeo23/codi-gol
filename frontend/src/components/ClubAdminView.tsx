@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ApiClientError,
   createCatalogItem,
+  createClubProfile,
   deleteCatalogItem,
   fetchOrdersDashboard,
   resetClubCatalog,
@@ -16,6 +17,8 @@ import {
   type CatalogSection,
   type OrdersDashboardSummary,
 } from '../types/api';
+import { processClubLogoFile } from '../utils/logoProcessor';
+import { ClubLogo } from './ClubLogo';
 
 type AdminTab = 'overview' | 'catalog' | 'branding';
 
@@ -51,7 +54,8 @@ export function ClubAdminView({
   const [busyItemId, setBusyItemId] = useState<string | null>(null);
   const [stockDrafts, setStockDrafts] = useState<Record<string, string>>({});
 
-  // Branding form state
+  // Club configuration form state (supports editing active club or creating a new club)
+  const [clubFormMode, setClubFormMode] = useState<'edit' | 'create'>('edit');
   const [clubForm, setClubForm] = useState({
     clubName: catalog.club.clubName,
     shortName: catalog.club.shortName,
@@ -60,13 +64,24 @@ export function ClubAdminView({
     eventName: catalog.club.eventName,
     eventDate: catalog.club.eventDate,
     emblem: catalog.club.emblem,
+    logoUrl: catalog.club.logoUrl ?? '',
     primaryColor: catalog.club.primaryColor,
     accentColor: catalog.club.accentColor,
     tagline: catalog.club.tagline,
+    stadiumAddress: catalog.club.stadiumAddress ?? '',
+    supportEmail: catalog.club.supportEmail ?? '',
+    websiteUrl: catalog.club.websiteUrl ?? '',
+    socialHandle: catalog.club.socialHandle ?? '',
   });
   const [savingBranding, setSavingBranding] = useState(false);
+  const [uploadingLogo, setUploadingLogo] = useState(false);
+  const [dragOverLogo, setDragOverLogo] = useState(false);
+  const [logoStatus, setLogoStatus] = useState<{
+    type: 'ok' | 'err';
+    text: string;
+  } | null>(null);
 
-  useEffect(() => {
+  const syncFormToActiveClub = useCallback(() => {
     setClubForm({
       clubName: catalog.club.clubName,
       shortName: catalog.club.shortName,
@@ -75,11 +90,22 @@ export function ClubAdminView({
       eventName: catalog.club.eventName,
       eventDate: catalog.club.eventDate,
       emblem: catalog.club.emblem,
+      logoUrl: catalog.club.logoUrl ?? '',
       primaryColor: catalog.club.primaryColor,
       accentColor: catalog.club.accentColor,
       tagline: catalog.club.tagline,
+      stadiumAddress: catalog.club.stadiumAddress ?? '',
+      supportEmail: catalog.club.supportEmail ?? '',
+      websiteUrl: catalog.club.websiteUrl ?? '',
+      socialHandle: catalog.club.socialHandle ?? '',
     });
   }, [catalog.club]);
+
+  useEffect(() => {
+    if (clubFormMode === 'edit') {
+      syncFormToActiveClub();
+    }
+  }, [clubFormMode, syncFormToActiveClub]);
 
   const loadOrders = useCallback(async () => {
     setLoadingOrders(true);
@@ -234,20 +260,133 @@ export function ClubAdminView({
     }
   };
 
+  const handleStartNewClub = () => {
+    setClubFormMode('create');
+    setFeedback(null);
+    setErrorMsg(null);
+    setClubForm({
+      clubName: '',
+      shortName: '',
+      stadiumName: '',
+      city: '',
+      eventName: 'Jornada Oficial · Partido en Casa',
+      eventDate: 'Sábado · 20:00 hrs',
+      emblem: 'FC',
+      logoUrl: '',
+      primaryColor: '#0f766e',
+      accentColor: '#10b981',
+      tagline: 'Boletos QR, alimentos sin filas y tienda oficial con CoDi 0% comisión',
+      stadiumAddress: '',
+      supportEmail: '',
+      websiteUrl: '',
+      socialHandle: '',
+    });
+  };
+
+  const handleLogoFile = async (file: File) => {
+    setUploadingLogo(true);
+    setErrorMsg(null);
+    setLogoStatus(null);
+    try {
+      const processedDataUrl = await processClubLogoFile(file);
+      const origMb = (file.size / (1024 * 1024)).toFixed(1);
+      const outKb = Math.max(1, Math.round((processedDataUrl.length * 0.75) / 1024));
+      setClubForm((prev) => ({ ...prev, logoUrl: processedDataUrl }));
+      const okText = `Logo "${file.name}" optimizado (${origMb} MB → ${outKb} KB) y cargado en la vista previa. Haz clic en «Guardar configuración del club» abajo para aplicarlo.`;
+      setLogoStatus({ type: 'ok', text: okText });
+      setFeedback(okText);
+    } catch (error) {
+      const errText =
+        error instanceof Error ? error.message : 'No se pudo procesar el logo.';
+      setLogoStatus({ type: 'err', text: errText });
+      setErrorMsg(errText);
+    } finally {
+      setUploadingLogo(false);
+    }
+  };
+
+  const handleLogoFileSelected = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const input = e.currentTarget;
+    const file = input.files?.[0];
+    if (!file) return;
+    try {
+      await handleLogoFile(file);
+    } finally {
+      input.value = '';
+    }
+  };
+
+  const handleLogoDrop = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setDragOverLogo(false);
+    const file = e.dataTransfer.files?.[0];
+    if (file) {
+      void handleLogoFile(file);
+    }
+  };
+
+  const handleLogoPaste = (e: React.ClipboardEvent<HTMLDivElement>) => {
+    const items = e.clipboardData?.items;
+    if (!items) return;
+    for (let i = 0; i < items.length; i += 1) {
+      const item = items[i];
+      if (item.type.startsWith('image/')) {
+        const file = item.getAsFile();
+        if (file) {
+          e.preventDefault();
+          void handleLogoFile(file);
+          return;
+        }
+      }
+    }
+  };
+
   const handleSaveBranding = async (e: React.FormEvent) => {
     e.preventDefault();
     setSavingBranding(true);
     setFeedback(null);
     setErrorMsg(null);
     try {
-      const updated = await updateClubProfile(clubForm);
-      onCatalogUpdated(updated);
-      setFeedback(
-        `Marca blanca actualizada para ${updated.club.clubName}. Ya es visible en la Tienda del Aficionado.`
-      );
+      const payload = {
+        clubName: clubForm.clubName.trim(),
+        shortName: clubForm.shortName.trim(),
+        stadiumName: clubForm.stadiumName.trim(),
+        city: clubForm.city.trim(),
+        eventName: clubForm.eventName.trim(),
+        eventDate: clubForm.eventDate.trim(),
+        emblem: clubForm.emblem.trim().toUpperCase(),
+        logoUrl: clubForm.logoUrl.trim() || null,
+        primaryColor: clubForm.primaryColor,
+        accentColor: clubForm.accentColor,
+        tagline: clubForm.tagline.trim(),
+        stadiumAddress: clubForm.stadiumAddress.trim() || null,
+        supportEmail: clubForm.supportEmail.trim() || null,
+        websiteUrl: clubForm.websiteUrl.trim() || null,
+        socialHandle: clubForm.socialHandle.trim() || null,
+      };
+
+      if (clubFormMode === 'create') {
+        const { club: createdClub, catalog: updated } =
+          await createClubProfile(payload);
+        setClubFormMode('edit');
+        onCatalogUpdated(updated);
+        setFeedback(
+          `Nuevo club "${createdClub.clubName}" registrado en PostgreSQL y activado con su catálogo base.`
+        );
+      } else {
+        const updated = await updateClubProfile(payload);
+        onCatalogUpdated(updated);
+        setFeedback(
+          `Configuración guardada para ${updated.club.clubName}. Ya es visible en la Tienda del Aficionado.`
+        );
+      }
     } catch (error) {
       setErrorMsg(
-        error instanceof Error ? error.message : 'No se pudo guardar la marca blanca.'
+        error instanceof Error
+          ? error.message
+          : 'No se pudo guardar la configuración del club.'
       );
     } finally {
       setSavingBranding(false);
@@ -305,7 +444,7 @@ export function ClubAdminView({
           className={`tab ${adminTab === 'branding' ? 'active' : ''}`}
           onClick={() => setAdminTab('branding')}
         >
-          🎨 Marca Blanca del Club
+          🎨 Configuración del Club
         </button>
       </div>
 
@@ -749,19 +888,42 @@ export function ClubAdminView({
       {adminTab === 'branding' && (
         <>
           <div className="panel-card">
-            <h3>🏟️ Presets rápidos de Clubes y Estadios</h3>
-            <p className="muted">
-              Cambia de club en un clic para demostrar la experiencia marca blanca ante directivos o
-              jurado.
-            </p>
+            <div className="section-header" style={{ marginBottom: '0.25rem' }}>
+              <div>
+                <h3>🏟️ Clubes y Estadios Registrados ({catalog.presets.length})</h3>
+                <p className="muted">
+                  Selecciona un club activo o da de alta uno nuevo con su propio logo, colores y
+                  catálogo independiente en PostgreSQL.
+                </p>
+              </div>
+              <button
+                type="button"
+                className="btn-secondary btn-sm"
+                onClick={() => {
+                  if (clubFormMode === 'create') {
+                    setClubFormMode('edit');
+                    syncFormToActiveClub();
+                  } else {
+                    handleStartNewClub();
+                  }
+                }}
+              >
+                {clubFormMode === 'create'
+                  ? '← Editar club activo'
+                  : '➕ Registrar nuevo club'}
+              </button>
+            </div>
             <div className="preset-grid">
               {catalog.presets.map((preset) => (
                 <button
                   key={preset.id}
                   type="button"
                   disabled={savingBranding}
-                  className={`preset-card ${catalog.club.id === preset.id ? 'active' : ''}`}
-                  onClick={() => void handleApplyPreset(preset.id)}
+                  className={`preset-card ${clubFormMode === 'edit' && catalog.club.id === preset.id ? 'active' : ''}`}
+                  onClick={() => {
+                    setClubFormMode('edit');
+                    void handleApplyPreset(preset.id);
+                  }}
                 >
                   <span
                     className="preset-swatch"
@@ -769,7 +931,15 @@ export function ClubAdminView({
                       background: `linear-gradient(135deg, ${preset.primaryColor}, ${preset.accentColor})`,
                     }}
                   >
-                    {preset.emblem}
+                    {preset.logoUrl ? (
+                      <img
+                        src={preset.logoUrl}
+                        alt={`Logo de ${preset.clubName}`}
+                        className="club-emblem-img"
+                      />
+                    ) : (
+                      preset.emblem
+                    )}
                   </span>
                   <div>
                     <strong>{preset.clubName}</strong>
@@ -783,11 +953,149 @@ export function ClubAdminView({
           </div>
 
           <form className="panel-card" onSubmit={handleSaveBranding}>
-            <h3>🎨 Personalizar identidad del club activo</h3>
-            <p className="muted">
-              Ajusta nombre del club, estadio, partido y paleta de colores; la Tienda del Aficionado
-              se adapta automáticamente.
-            </p>
+            <div className="section-header" style={{ marginBottom: '0.35rem' }}>
+              <div>
+                <h3>
+                  {clubFormMode === 'create'
+                    ? '✨ Registrar nuevo club / estadio marca blanca'
+                    : `⚙️ Configuración de ${catalog.club.clubName}`}
+                </h3>
+                <p className="muted">
+                  Cambia logo oficial, colores, datos del estadio, partido activo y contacto; se
+                  guarda en PostgreSQL y se actualiza en toda la plataforma.
+                </p>
+              </div>
+            </div>
+
+            {/* Vista previa en vivo del encabezado del estadio */}
+            <div
+              className="club-live-preview"
+              style={{
+                background: `linear-gradient(125deg, ${clubForm.primaryColor} 0%, color-mix(in srgb, ${clubForm.primaryColor} 68%, #0d1628) 62%, ${clubForm.accentColor} 100%)`,
+              }}
+            >
+              <span className="preview-tag">Vista previa en vivo</span>
+              <div className="hero-identity">
+                <ClubLogo
+                  logoUrl={clubForm.logoUrl || null}
+                  emblem={clubForm.emblem || 'CG'}
+                  clubName={clubForm.clubName || 'Nuevo Club'}
+                  size="lg"
+                />
+                <div>
+                  <p className="hero-kicker" style={{ color: 'rgba(255,255,255,0.9)' }}>
+                    {clubForm.stadiumName || 'Nombre del Estadio'} ·{' '}
+                    {clubForm.city || 'Ciudad'}
+                  </p>
+                  <h4 className="preview-club-title">
+                    {clubForm.clubName || 'Nombre Oficial del Club'}
+                  </h4>
+                  <p className="preview-club-sub">
+                    {clubForm.eventName || 'Evento / Partido'} ·{' '}
+                    {clubForm.eventDate || 'Fecha y hora'}
+                  </p>
+                  {clubForm.stadiumAddress || clubForm.socialHandle ? (
+                    <p className="preview-club-contact">
+                      {[clubForm.stadiumAddress, clubForm.socialHandle]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </p>
+                  ) : null}
+                </div>
+              </div>
+            </div>
+
+            {/* Bloque de gestión de Logo Oficial */}
+            <div
+              className={`logo-uploader-card ${dragOverLogo ? 'drag-over' : ''}`}
+              onDragOver={(e) => {
+                e.preventDefault();
+                setDragOverLogo(true);
+              }}
+              onDragLeave={() => setDragOverLogo(false)}
+              onDrop={handleLogoDrop}
+              onPaste={handleLogoPaste}
+            >
+              <div className="logo-uploader-left">
+                <ClubLogo
+                  logoUrl={clubForm.logoUrl || null}
+                  emblem={clubForm.emblem || 'CG'}
+                  clubName={clubForm.clubName || 'Club'}
+                  size="lg"
+                />
+                <div>
+                  <strong>Logo / Escudo oficial del club</strong>
+                  <p className="muted" style={{ fontSize: '0.8rem' }}>
+                    Selecciona, arrastra aquí o pega con <code>Ctrl+V</code> una imagen (PNG, JPG,
+                    WEBP o SVG · auto-optimizada a 240×240 px), o pega una URL pública HTTPS.
+                  </p>
+                </div>
+              </div>
+
+              <div className="logo-uploader-controls">
+                <label className="btn-secondary btn-sm file-upload-trigger">
+                  <span>
+                    {uploadingLogo
+                      ? 'Procesando imagen...'
+                      : '📤 Elegir archivo de logo'}
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="file-input-overlay"
+                    disabled={uploadingLogo}
+                    onChange={(e) => void handleLogoFileSelected(e)}
+                  />
+                </label>
+                {clubForm.logoUrl ? (
+                  <button
+                    type="button"
+                    className="btn-danger-outline btn-sm"
+                    onClick={() => {
+                      setClubForm((prev) => ({ ...prev, logoUrl: '' }));
+                      setLogoStatus({
+                        type: 'ok',
+                        text: 'Logo retirado en la vista previa (se usarán las siglas al guardar).',
+                      });
+                    }}
+                  >
+                    Quitar logo (usar siglas)
+                  </button>
+                ) : null}
+              </div>
+
+              {logoStatus ? (
+                <div
+                  className={
+                    logoStatus.type === 'ok' ? 'alert-success' : 'alert-error'
+                  }
+                >
+                  {logoStatus.type === 'ok' ? '✅ ' : '⚠️ '}
+                  {logoStatus.text}
+                </div>
+              ) : null}
+
+              <label className="field admin-form-full">
+                <span>URL del logo (opcional — o sube/arrastra un archivo arriba)</span>
+                <input
+                  type="text"
+                  value={
+                    clubForm.logoUrl.startsWith('data:image/')
+                      ? ''
+                      : clubForm.logoUrl
+                  }
+                  onChange={(e) => {
+                    setLogoStatus(null);
+                    setClubForm((prev) => ({ ...prev, logoUrl: e.target.value }));
+                  }}
+                  placeholder={
+                    clubForm.logoUrl.startsWith('data:image/')
+                      ? 'Imagen subida localmente (lista para guardar) — pega una URL aquí si prefieres reemplazarla'
+                      : 'https://tuclub.mx/escudo.png'
+                  }
+                />
+              </label>
+            </div>
 
             <div className="admin-form-grid">
               <label className="field">
@@ -798,6 +1106,7 @@ export function ClubAdminView({
                   onChange={(e) =>
                     setClubForm((prev) => ({ ...prev, clubName: e.target.value }))
                   }
+                  placeholder="Ej. Club Atlético Metropolitano"
                   required
                 />
               </label>
@@ -809,6 +1118,23 @@ export function ClubAdminView({
                   value={clubForm.shortName}
                   onChange={(e) =>
                     setClubForm((prev) => ({ ...prev, shortName: e.target.value }))
+                  }
+                  placeholder="Ej. Metropolitano"
+                  required
+                />
+              </label>
+
+              <label className="field">
+                <span>Siglas de respaldo (1–4 chars)</span>
+                <input
+                  type="text"
+                  maxLength={4}
+                  value={clubForm.emblem}
+                  onChange={(e) =>
+                    setClubForm((prev) => ({
+                      ...prev,
+                      emblem: e.target.value.toUpperCase(),
+                    }))
                   }
                   required
                 />
@@ -822,6 +1148,7 @@ export function ClubAdminView({
                   onChange={(e) =>
                     setClubForm((prev) => ({ ...prev, stadiumName: e.target.value }))
                   }
+                  placeholder="Ej. Estadio Metropolitano"
                   required
                 />
               </label>
@@ -834,7 +1161,23 @@ export function ClubAdminView({
                   onChange={(e) =>
                     setClubForm((prev) => ({ ...prev, city: e.target.value }))
                   }
+                  placeholder="Ej. Ciudad de México"
                   required
+                />
+              </label>
+
+              <label className="field">
+                <span>Dirección del estadio (opcional)</span>
+                <input
+                  type="text"
+                  value={clubForm.stadiumAddress}
+                  onChange={(e) =>
+                    setClubForm((prev) => ({
+                      ...prev,
+                      stadiumAddress: e.target.value,
+                    }))
+                  }
+                  placeholder="Ej. Av. Estadio Olímpico 450, CDMX"
                 />
               </label>
 
@@ -863,23 +1206,7 @@ export function ClubAdminView({
               </label>
 
               <label className="field">
-                <span>Siglas del escudo (1–4 chars)</span>
-                <input
-                  type="text"
-                  maxLength={4}
-                  value={clubForm.emblem}
-                  onChange={(e) =>
-                    setClubForm((prev) => ({
-                      ...prev,
-                      emblem: e.target.value.toUpperCase(),
-                    }))
-                  }
-                  required
-                />
-              </label>
-
-              <label className="field">
-                <span>Color primario del club</span>
+                <span>Color primario ({clubForm.primaryColor})</span>
                 <input
                   type="color"
                   value={clubForm.primaryColor}
@@ -890,13 +1217,58 @@ export function ClubAdminView({
               </label>
 
               <label className="field">
-                <span>Color de acento</span>
+                <span>Color de acento ({clubForm.accentColor})</span>
                 <input
                   type="color"
                   value={clubForm.accentColor}
                   onChange={(e) =>
                     setClubForm((prev) => ({ ...prev, accentColor: e.target.value }))
                   }
+                />
+              </label>
+
+              <label className="field">
+                <span>Correo de soporte / taquilla (opcional)</span>
+                <input
+                  type="email"
+                  value={clubForm.supportEmail}
+                  onChange={(e) =>
+                    setClubForm((prev) => ({
+                      ...prev,
+                      supportEmail: e.target.value,
+                    }))
+                  }
+                  placeholder="taquilla@tuclub.mx"
+                />
+              </label>
+
+              <label className="field">
+                <span>Sitio web oficial (opcional)</span>
+                <input
+                  type="url"
+                  value={clubForm.websiteUrl}
+                  onChange={(e) =>
+                    setClubForm((prev) => ({
+                      ...prev,
+                      websiteUrl: e.target.value,
+                    }))
+                  }
+                  placeholder="https://tuclub.mx"
+                />
+              </label>
+
+              <label className="field">
+                <span>Red social del club (opcional)</span>
+                <input
+                  type="text"
+                  value={clubForm.socialHandle}
+                  onChange={(e) =>
+                    setClubForm((prev) => ({
+                      ...prev,
+                      socialHandle: e.target.value,
+                    }))
+                  }
+                  placeholder="@TuClubFC"
                 />
               </label>
 
@@ -914,8 +1286,28 @@ export function ClubAdminView({
             </div>
 
             <div className="checkout-summary-action" style={{ justifyContent: 'flex-end' }}>
-              <button type="submit" className="btn-primary" disabled={savingBranding}>
-                {savingBranding ? 'Guardando...' : 'Guardar y aplicar a la tienda'}
+              {clubFormMode === 'create' ? (
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={() => {
+                    setClubFormMode('edit');
+                    syncFormToActiveClub();
+                  }}
+                >
+                  Cancelar
+                </button>
+              ) : null}
+              <button
+                type="submit"
+                className="btn-primary"
+                disabled={savingBranding || uploadingLogo}
+              >
+                {savingBranding
+                  ? 'Guardando...'
+                  : clubFormMode === 'create'
+                    ? 'Registrar y activar club'
+                    : 'Guardar configuración del club'}
               </button>
             </div>
           </form>

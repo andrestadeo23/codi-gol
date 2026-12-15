@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { requireAdmin } from '../middleware/auth.js';
 import {
   addCatalogItem,
+  createNewClub,
   getCatalogWithCache,
   removeCatalogItem,
   resetCatalogToDefaults,
@@ -13,6 +14,57 @@ import {
 export const catalogRouter = Router();
 
 const hexColorRegex = /^#[0-9a-fA-F]{6}$/;
+const safeLogoRegex =
+  /^(https?:\/\/[^\s"'<>]+|data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+)$/;
+
+const optionalNullableString = (max: number) =>
+  z
+    .union([z.string().trim().max(max), z.null()])
+    .transform((v) => (v === null || v === '' ? null : v))
+    .optional();
+
+const optionalLogoUrlSchema = z
+  .union([
+    z
+      .string()
+      .trim()
+      .max(180_000)
+      .refine((v) => v === '' || safeLogoRegex.test(v), {
+        message:
+          'El logo debe ser una URL http(s) válida o una imagen PNG/JPG/WEBP en base64.',
+      }),
+    z.null(),
+  ])
+  .transform((v) => (v === null || v === '' ? null : v))
+  .optional();
+
+const optionalEmailSchema = z
+  .union([
+    z
+      .string()
+      .trim()
+      .max(120)
+      .refine((v) => v === '' || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v), {
+        message: 'Correo de contacto inválido.',
+      }),
+    z.null(),
+  ])
+  .transform((v) => (v === null || v === '' ? null : v))
+  .optional();
+
+const optionalWebsiteSchema = z
+  .union([
+    z
+      .string()
+      .trim()
+      .max(180)
+      .refine((v) => v === '' || /^https?:\/\/[^\s"'<>]+$/.test(v), {
+        message: 'El sitio web debe iniciar con http:// o https://.',
+      }),
+    z.null(),
+  ])
+  .transform((v) => (v === null || v === '' ? null : v))
+  .optional();
 
 const updateClubSchema = z.object({
   presetId: z.string().trim().min(1).max(60).optional(),
@@ -23,9 +75,32 @@ const updateClubSchema = z.object({
   eventName: z.string().trim().min(3).max(120).optional(),
   eventDate: z.string().trim().min(2).max(60).optional(),
   emblem: z.string().trim().min(1).max(4).optional(),
+  logoUrl: optionalLogoUrlSchema,
   primaryColor: z.string().regex(hexColorRegex).optional(),
   accentColor: z.string().regex(hexColorRegex).optional(),
   tagline: z.string().trim().min(4).max(160).optional(),
+  stadiumAddress: optionalNullableString(160),
+  supportEmail: optionalEmailSchema,
+  websiteUrl: optionalWebsiteSchema,
+  socialHandle: optionalNullableString(60),
+});
+
+const createClubSchema = z.object({
+  clubName: z.string().trim().min(2).max(80),
+  shortName: z.string().trim().min(2).max(32),
+  stadiumName: z.string().trim().min(2).max(80),
+  city: z.string().trim().min(2).max(60),
+  eventName: z.string().trim().min(3).max(120),
+  eventDate: z.string().trim().min(2).max(60),
+  emblem: z.string().trim().min(1).max(4),
+  logoUrl: optionalLogoUrlSchema,
+  primaryColor: z.string().regex(hexColorRegex),
+  accentColor: z.string().regex(hexColorRegex),
+  tagline: z.string().trim().min(4).max(160),
+  stadiumAddress: optionalNullableString(160),
+  supportEmail: optionalEmailSchema,
+  websiteUrl: optionalWebsiteSchema,
+  socialHandle: optionalNullableString(60),
 });
 
 const createItemSchema = z.object({
@@ -86,6 +161,30 @@ catalogRouter.post('/club', requireAdmin, async (req, res, next) => {
     await updateActiveClubProfile(parsed.data);
     const { catalog } = await getCatalogWithCache();
     res.status(200).json({ catalog });
+  } catch (error) {
+    next(error);
+  }
+});
+
+/**
+ * POST /api/v1/catalog/clubs
+ * Da de alta un nuevo club/estadio marca blanca con su propio catálogo base y lo activa.
+ */
+catalogRouter.post('/clubs', requireAdmin, async (req, res, next) => {
+  try {
+    const parsed = createClubSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        error: 'VALIDATION_ERROR',
+        message: 'Datos inválidos para registrar el nuevo club o estadio.',
+        issues: parsed.error.flatten(),
+      });
+      return;
+    }
+
+    const club = await createNewClub(parsed.data);
+    const { catalog } = await getCatalogWithCache();
+    res.status(201).json({ club, catalog });
   } catch (error) {
     next(error);
   }

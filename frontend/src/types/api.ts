@@ -30,9 +30,14 @@ export interface ClubProfile {
   eventName: string;
   eventDate: string;
   emblem: string;
+  logoUrl?: string | null;
   primaryColor: string;
   accentColor: string;
   tagline: string;
+  stadiumAddress?: string | null;
+  supportEmail?: string | null;
+  websiteUrl?: string | null;
+  socialHandle?: string | null;
 }
 
 export interface CatalogItem {
@@ -162,9 +167,32 @@ export interface UpdateClubProfileInput {
   eventName?: string;
   eventDate?: string;
   emblem?: string;
+  logoUrl?: string | null;
   primaryColor?: string;
   accentColor?: string;
   tagline?: string;
+  stadiumAddress?: string | null;
+  supportEmail?: string | null;
+  websiteUrl?: string | null;
+  socialHandle?: string | null;
+}
+
+export interface CreateClubProfileInput {
+  clubName: string;
+  shortName: string;
+  stadiumName: string;
+  city: string;
+  eventName: string;
+  eventDate: string;
+  emblem: string;
+  logoUrl?: string | null;
+  primaryColor: string;
+  accentColor: string;
+  tagline: string;
+  stadiumAddress?: string | null;
+  supportEmail?: string | null;
+  websiteUrl?: string | null;
+  socialHandle?: string | null;
 }
 
 export interface CreateCatalogItemInput {

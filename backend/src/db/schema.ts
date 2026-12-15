@@ -18,15 +18,29 @@ export async function applySchemaMigrations(client: PoolClient): Promise<void> {
       event_name VARCHAR(120) NOT NULL,
       event_date VARCHAR(60) NOT NULL,
       emblem VARCHAR(8) NOT NULL,
+      logo_url TEXT,
       primary_color VARCHAR(7) NOT NULL,
       accent_color VARCHAR(7) NOT NULL,
       tagline VARCHAR(160) NOT NULL,
+      stadium_address VARCHAR(160),
+      support_email VARCHAR(120),
+      website_url VARCHAR(180),
+      social_handle VARCHAR(60),
       is_preset BOOLEAN NOT NULL DEFAULT FALSE,
       is_active BOOLEAN NOT NULL DEFAULT FALSE,
       sort_order INTEGER NOT NULL DEFAULT 0,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+  `);
+
+  await client.query(`
+    ALTER TABLE clubs
+      ADD COLUMN IF NOT EXISTS logo_url TEXT,
+      ADD COLUMN IF NOT EXISTS stadium_address VARCHAR(160),
+      ADD COLUMN IF NOT EXISTS support_email VARCHAR(120),
+      ADD COLUMN IF NOT EXISTS website_url VARCHAR(180),
+      ADD COLUMN IF NOT EXISTS social_handle VARCHAR(60);
   `);
 
   await client.query(`

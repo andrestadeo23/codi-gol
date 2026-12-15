@@ -2,7 +2,9 @@ import type {
   AuthSession,
   CatalogItem,
   CatalogResponse,
+  ClubProfile,
   CreateCatalogItemInput,
+  CreateClubProfileInput,
   CreateOrderResult,
   OperatorRole,
   OrderDTO,
@@ -191,6 +193,30 @@ export async function updateClubProfile(
   const data = (await res.json()) as { catalog: CatalogResponse };
   saveCachedCatalog(data.catalog, null);
   return data.catalog;
+}
+
+export async function createClubProfile(
+  input: CreateClubProfileInput
+): Promise<{ club: ClubProfile; catalog: CatalogResponse }> {
+  const res = await fetch(`${API_BASE}/api/v1/catalog/clubs`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...getAuthHeaders(),
+    },
+    body: JSON.stringify(input),
+  });
+
+  if (!res.ok) {
+    await parseErrorResponse(res);
+  }
+
+  const data = (await res.json()) as {
+    club: ClubProfile;
+    catalog: CatalogResponse;
+  };
+  saveCachedCatalog(data.catalog, null);
+  return data;
 }
 
 export async function createCatalogItem(

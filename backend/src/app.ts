@@ -75,10 +75,10 @@ export function createApp() {
     })
   );
 
-  // Límite estricto de payload (100 KB) y captura de rawBody para verificación HMAC exacta
+  // Límite de payload (256 KB para soportar logos de club optimizados) y captura de rawBody para HMAC
   app.use(
     express.json({
-      limit: '100kb',
+      limit: '256kb',
       verify: (req, _res, buf) => {
         (req as RawBodyRequest).rawBody = buf;
       },

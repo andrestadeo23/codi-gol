@@ -23,9 +23,14 @@ export interface ClubProfilePatch {
   eventName?: string;
   eventDate?: string;
   emblem?: string;
+  logoUrl?: string | null;
   primaryColor?: string;
   accentColor?: string;
   tagline?: string;
+  stadiumAddress?: string | null;
+  supportEmail?: string | null;
+  websiteUrl?: string | null;
+  socialHandle?: string | null;
 }
 
 export interface CatalogRepository {
@@ -33,6 +38,10 @@ export interface CatalogRepository {
   getActiveClub(): Promise<ClubProfile>;
   listClubs(): Promise<ClubProfile[]>;
   updateClub(patch: ClubProfilePatch): Promise<ClubProfile | null>;
+  createClub(
+    profile: ClubProfile,
+    defaultItems: CatalogItem[]
+  ): Promise<ClubProfile>;
   listActiveItems(clubId: string): Promise<CatalogItem[]>;
   findActiveItemById(
     clubId: string,
@@ -57,9 +66,14 @@ interface ClubRow {
   event_name: string;
   event_date: string;
   emblem: string;
+  logo_url: string | null;
   primary_color: string;
   accent_color: string;
   tagline: string;
+  stadium_address: string | null;
+  support_email: string | null;
+  website_url: string | null;
+  social_handle: string | null;
   is_preset: boolean;
   is_active: boolean;
   sort_order: number;
@@ -95,9 +109,14 @@ function mapClubRow(row: ClubRow): ClubProfile {
     eventName: row.event_name,
     eventDate: row.event_date,
     emblem: row.emblem,
+    logoUrl: row.logo_url ?? null,
     primaryColor: row.primary_color,
     accentColor: row.accent_color,
     tagline: row.tagline,
+    stadiumAddress: row.stadium_address ?? null,
+    supportEmail: row.support_email ?? null,
+    websiteUrl: row.website_url ?? null,
+    socialHandle: row.social_handle ?? null,
   };
 }
 
@@ -203,15 +222,20 @@ export class PostgresCatalogRepository implements CatalogRepository {
               event_name,
               event_date,
               emblem,
+              logo_url,
               primary_color,
               accent_color,
               tagline,
+              stadium_address,
+              support_email,
+              website_url,
+              social_handle,
               is_preset,
               is_active,
               sort_order
             )
             VALUES (
-              $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, TRUE, FALSE, $12
+              $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, TRUE, FALSE, $17
             )
             ON CONFLICT (id) DO NOTHING`,
           [
@@ -223,9 +247,14 @@ export class PostgresCatalogRepository implements CatalogRepository {
             preset.eventName,
             preset.eventDate,
             preset.emblem,
+            preset.logoUrl ?? null,
             preset.primaryColor,
             preset.accentColor,
             preset.tagline,
+            preset.stadiumAddress ?? null,
+            preset.supportEmail ?? null,
+            preset.websiteUrl ?? null,
+            preset.socialHandle ?? null,
             index,
           ]
         );
@@ -348,6 +377,7 @@ export class PostgresCatalogRepository implements CatalogRepository {
           ? { eventDate: patch.eventDate }
           : {}),
         ...(patch.emblem !== undefined ? { emblem: patch.emblem } : {}),
+        ...(patch.logoUrl !== undefined ? { logoUrl: patch.logoUrl } : {}),
         ...(patch.primaryColor !== undefined
           ? { primaryColor: patch.primaryColor }
           : {}),
@@ -355,6 +385,18 @@ export class PostgresCatalogRepository implements CatalogRepository {
           ? { accentColor: patch.accentColor }
           : {}),
         ...(patch.tagline !== undefined ? { tagline: patch.tagline } : {}),
+        ...(patch.stadiumAddress !== undefined
+          ? { stadiumAddress: patch.stadiumAddress }
+          : {}),
+        ...(patch.supportEmail !== undefined
+          ? { supportEmail: patch.supportEmail }
+          : {}),
+        ...(patch.websiteUrl !== undefined
+          ? { websiteUrl: patch.websiteUrl }
+          : {}),
+        ...(patch.socialHandle !== undefined
+          ? { socialHandle: patch.socialHandle }
+          : {}),
       };
 
       const updated = await client.query<ClubRow>(
@@ -366,9 +408,14 @@ export class PostgresCatalogRepository implements CatalogRepository {
              event_name = $6,
              event_date = $7,
              emblem = $8,
-             primary_color = $9,
-             accent_color = $10,
-             tagline = $11,
+             logo_url = $9,
+             primary_color = $10,
+             accent_color = $11,
+             tagline = $12,
+             stadium_address = $13,
+             support_email = $14,
+             website_url = $15,
+             social_handle = $16,
              updated_at = NOW()
          WHERE id = $1
          RETURNING *`,
@@ -381,13 +428,85 @@ export class PostgresCatalogRepository implements CatalogRepository {
           nextProfile.eventName,
           nextProfile.eventDate,
           nextProfile.emblem,
+          nextProfile.logoUrl ?? null,
           nextProfile.primaryColor,
           nextProfile.accentColor,
           nextProfile.tagline,
+          nextProfile.stadiumAddress ?? null,
+          nextProfile.supportEmail ?? null,
+          nextProfile.websiteUrl ?? null,
+          nextProfile.socialHandle ?? null,
         ]
       );
 
       return mapClubRow(updated.rows[0]);
+    });
+  }
+
+  public async createClub(
+    profile: ClubProfile,
+    defaultItems: CatalogItem[]
+  ): Promise<ClubProfile> {
+    await this.ensureReady();
+    return withTransaction(async (client) => {
+      await client.query(
+        `UPDATE clubs SET is_active = FALSE, updated_at = NOW() WHERE is_active = TRUE`
+      );
+
+      const maxOrderRes = await client.query<{ next_order: number }>(
+        `SELECT COALESCE(MAX(sort_order), 0) + 1 AS next_order FROM clubs`
+      );
+      const sortOrder = maxOrderRes.rows[0]?.next_order ?? 10;
+
+      const inserted = await client.query<ClubRow>(
+        `INSERT INTO clubs (
+            id,
+            club_name,
+            short_name,
+            stadium_name,
+            city,
+            event_name,
+            event_date,
+            emblem,
+            logo_url,
+            primary_color,
+            accent_color,
+            tagline,
+            stadium_address,
+            support_email,
+            website_url,
+            social_handle,
+            is_preset,
+            is_active,
+            sort_order
+          )
+          VALUES (
+            $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, FALSE, TRUE, $17
+          )
+          RETURNING *`,
+        [
+          profile.id,
+          profile.clubName,
+          profile.shortName,
+          profile.stadiumName,
+          profile.city,
+          profile.eventName,
+          profile.eventDate,
+          profile.emblem,
+          profile.logoUrl ?? null,
+          profile.primaryColor,
+          profile.accentColor,
+          profile.tagline,
+          profile.stadiumAddress ?? null,
+          profile.supportEmail ?? null,
+          profile.websiteUrl ?? null,
+          profile.socialHandle ?? null,
+          sortOrder,
+        ]
+      );
+
+      await insertDefaultItemsForClub(client, profile.id, defaultItems);
+      return mapClubRow(inserted.rows[0]);
     });
   }
 

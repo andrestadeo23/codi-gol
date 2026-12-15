@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CatalogItem, CatalogSection, ClubProfile } from '../types/api';
 
 interface CatalogViewProps {
@@ -26,6 +26,7 @@ export function CatalogView({
   const [quantities, setQuantities] = useState<Record<string, number>>({});
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
   const [customerName, setCustomerName] = useState('Aficionado del Club');
+  const checkoutFormRef = useRef<HTMLFormElement | null>(null);
 
   // Al cambiar de sección (Entradas / Alimentos / Souvenirs) limpiamos selección y filtro
   useEffect(() => {
@@ -249,7 +250,25 @@ export function CatalogView({
         </div>
       )}
 
-      <form className="checkout-bar" onSubmit={handleSubmit}>
+      {totalCount > 0 ? (
+        <button
+          type="button"
+          className="mobile-cart-fab"
+          onClick={() =>
+            checkoutFormRef.current?.scrollIntoView({
+              behavior: 'smooth',
+              block: 'center',
+            })
+          }
+        >
+          <span>
+            🛒 {totalCount} {totalCount === 1 ? 'artículo' : 'artículos'}
+          </span>
+          <strong>${total.toFixed(2)} MXN · Pagar ↓</strong>
+        </button>
+      ) : null}
+
+      <form ref={checkoutFormRef} className="checkout-bar" onSubmit={handleSubmit}>
         <div className="checkout-row">
           <label className="field">
             <span>Nombre del titular / aficionado</span>

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type CSSProperties } from 'react';
 import { AuthGate } from './components/AuthGate';
 import { CatalogView } from './components/CatalogView';
 import { ClubAdminView } from './components/ClubAdminView';
+import { ClubLogo } from './components/ClubLogo';
 import { OfflinePassesView } from './components/OfflinePassesView';
 import { PaymentModal } from './components/PaymentModal';
 import { StaffScannerView } from './components/StaffScannerView';
@@ -30,6 +31,25 @@ import type {
 
 type AppMode = 'storefront' | 'admin' | 'staff';
 type StorefrontTab = 'tickets' | 'concessions' | 'souvenirs' | 'passes';
+type ThemeMode = 'dark' | 'light';
+
+const THEME_STORAGE_KEY = 'codigol:theme:v1';
+
+function getInitialTheme(): ThemeMode {
+  try {
+    const saved = localStorage.getItem(THEME_STORAGE_KEY);
+    if (saved === 'light' || saved === 'dark') return saved;
+    if (
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-color-scheme: light)').matches
+    ) {
+      return 'light';
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  return 'dark';
+}
 
 interface LastCheckoutRequest {
   idempotencyKey: string;
@@ -79,6 +99,24 @@ export function App() {
   const [authSession, setAuthSession] = useState<AuthSession | null>(() =>
     loadAuthSession()
   );
+  const [theme, setTheme] = useState<ThemeMode>(() => getInitialTheme());
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, theme);
+    } catch {
+      // Ignore storage errors
+    }
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) {
+      metaTheme.setAttribute('content', theme === 'light' ? '#f1f5f9' : '#080e1a');
+    }
+  }, [theme]);
+
+  const toggleTheme = () => {
+    setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
+  };
 
   const isAdminAuthenticated = authSession?.user.role === 'ADMIN';
   const isStaffAuthenticated =
@@ -238,9 +276,12 @@ export function App() {
       <div className="app-container">
         <header className="workspace-bar">
           <div className="platform-brand">
-            <span className="club-emblem" aria-hidden="true">
-              {activeClub.emblem}
-            </span>
+            <ClubLogo
+              logoUrl={activeClub.logoUrl}
+              emblem={activeClub.emblem}
+              clubName={activeClub.clubName}
+              size="md"
+            />
             <div>
               <div className="platform-title-row">
                 <span className="platform-name">CoDi Gol</span>
@@ -297,6 +338,23 @@ export function App() {
           </nav>
 
           <div className="topbar-meta">
+            <button
+              type="button"
+              className="theme-toggle-btn"
+              onClick={toggleTheme}
+              aria-label={
+                theme === 'dark'
+                  ? 'Cambiar a modo Día'
+                  : 'Cambiar a modo Noche'
+              }
+              title={
+                theme === 'dark'
+                  ? 'Cambiar a modo Día (ideal para partidos bajo el sol)'
+                  : 'Cambiar a modo Noche (ideal para partidos nocturnos)'
+              }
+            >
+              {theme === 'dark' ? '☀️ Día' : '🌙 Noche'}
+            </button>
             {authSession ? (
               <div className="session-pill" title={`Operador: ${authSession.user.name}`}>
                 <span>
@@ -332,9 +390,12 @@ export function App() {
               <section className="stadium-hero" aria-label="Información del club y estadio">
                 <div className="hero-top">
                   <div className="hero-identity">
-                    <span className="club-emblem club-emblem-lg" aria-hidden="true">
-                      {activeClub.emblem}
-                    </span>
+                    <ClubLogo
+                      logoUrl={activeClub.logoUrl}
+                      emblem={activeClub.emblem}
+                      clubName={activeClub.clubName}
+                      size="lg"
+                    />
                     <div>
                       <p className="hero-kicker">
                         {activeClub.stadiumName} · {activeClub.city}
@@ -344,6 +405,21 @@ export function App() {
                         {activeClub.eventName} · {activeClub.eventDate}
                       </p>
                       <p className="hero-tagline">{activeClub.tagline}</p>
+                      {(activeClub.stadiumAddress ||
+                        activeClub.socialHandle ||
+                        activeClub.supportEmail) ? (
+                        <div className="hero-contact-row">
+                          {activeClub.stadiumAddress ? (
+                            <span>📍 {activeClub.stadiumAddress}</span>
+                          ) : null}
+                          {activeClub.socialHandle ? (
+                            <span>📣 {activeClub.socialHandle}</span>
+                          ) : null}
+                          {activeClub.supportEmail ? (
+                            <span>✉️ {activeClub.supportEmail}</span>
+                          ) : null}
+                        </div>
+                      ) : null}
                     </div>
                   </div>
                 </div>
@@ -355,7 +431,10 @@ export function App() {
                 </div>
               </section>
 
-              <nav className="tabs" aria-label="Canales de venta del estadio">
+              <nav
+                className="tabs storefront-tabs"
+                aria-label="Canales de venta del estadio"
+              >
                 <button
                   type="button"
                   className={`tab ${storeTab === 'tickets' ? 'active' : ''}`}
@@ -522,6 +601,49 @@ export function App() {
             </>
           )}
         </main>
+
+        {appMode === 'storefront' ? (
+          <nav
+            className="mobile-bottom-nav"
+            aria-label="Navegación móvil del aficionado"
+          >
+            <button
+              type="button"
+              className={`mobile-nav-item ${storeTab === 'tickets' ? 'active' : ''}`}
+              onClick={() => setStoreTab('tickets')}
+            >
+              <span className="mobile-nav-icon" aria-hidden="true">🎟️</span>
+              <span>Entradas</span>
+            </button>
+            <button
+              type="button"
+              className={`mobile-nav-item ${storeTab === 'concessions' ? 'active' : ''}`}
+              onClick={() => setStoreTab('concessions')}
+            >
+              <span className="mobile-nav-icon" aria-hidden="true">🍺</span>
+              <span>Barra</span>
+            </button>
+            <button
+              type="button"
+              className={`mobile-nav-item ${storeTab === 'souvenirs' ? 'active' : ''}`}
+              onClick={() => setStoreTab('souvenirs')}
+            >
+              <span className="mobile-nav-icon" aria-hidden="true">🧣</span>
+              <span>Tienda</span>
+            </button>
+            <button
+              type="button"
+              className={`mobile-nav-item ${storeTab === 'passes' ? 'active' : ''}`}
+              onClick={() => setStoreTab('passes')}
+            >
+              <span className="mobile-nav-icon" aria-hidden="true">📱</span>
+              <span>Pases</span>
+              {passes.length > 0 ? (
+                <span className="mobile-nav-badge">{passes.length}</span>
+              ) : null}
+            </button>
+          </nav>
+        ) : null}
 
         {activeOrder ? (
           <PaymentModal

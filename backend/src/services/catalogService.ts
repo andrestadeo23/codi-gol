@@ -30,6 +30,24 @@ export class ClubNotFoundError extends Error {
   }
 }
 
+export interface CreateClubInput {
+  clubName: string;
+  shortName: string;
+  stadiumName: string;
+  city: string;
+  eventName: string;
+  eventDate: string;
+  emblem: string;
+  logoUrl?: string | null;
+  primaryColor: string;
+  accentColor: string;
+  tagline: string;
+  stadiumAddress?: string | null;
+  supportEmail?: string | null;
+  websiteUrl?: string | null;
+  socialHandle?: string | null;
+}
+
 export interface CreateCatalogItemInput {
   section: CatalogSection;
   name: string;
@@ -90,6 +108,40 @@ export function createCatalogService(deps: CatalogServiceDependencies) {
     }
     await invalidateCatalogCache();
     return updated;
+  }
+
+  async function createNewClub(input: CreateClubInput): Promise<ClubProfile> {
+    const slug = input.shortName
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 24);
+
+    const profile: ClubProfile = {
+      id: `club-${slug || 'nuevo'}-${crypto.randomBytes(3).toString('hex')}`,
+      clubName: input.clubName.trim(),
+      shortName: input.shortName.trim(),
+      stadiumName: input.stadiumName.trim(),
+      city: input.city.trim(),
+      eventName: input.eventName.trim(),
+      eventDate: input.eventDate.trim(),
+      emblem: input.emblem.trim().toUpperCase(),
+      logoUrl: input.logoUrl ?? null,
+      primaryColor: input.primaryColor,
+      accentColor: input.accentColor,
+      tagline: input.tagline.trim(),
+      stadiumAddress: input.stadiumAddress ?? null,
+      supportEmail: input.supportEmail ?? null,
+      websiteUrl: input.websiteUrl ?? null,
+      socialHandle: input.socialHandle ?? null,
+    };
+
+    const defaults = buildDefaultItems(profile, { isProduction });
+    const created = await repository.createClub(profile, defaults);
+    await invalidateCatalogCache();
+    return created;
   }
 
   async function addCatalogItem(
@@ -241,6 +293,7 @@ export function createCatalogService(deps: CatalogServiceDependencies) {
     ensureCatalogPersistenceReady,
     getActiveClubProfile,
     updateActiveClubProfile,
+    createNewClub,
     addCatalogItem,
     updateCatalogItemStock,
     removeCatalogItem,
@@ -263,6 +316,7 @@ export const ensureCatalogPersistenceReady =
 export const getActiveClubProfile = defaultCatalogService.getActiveClubProfile;
 export const updateActiveClubProfile =
   defaultCatalogService.updateActiveClubProfile;
+export const createNewClub = defaultCatalogService.createNewClub;
 export const addCatalogItem = defaultCatalogService.addCatalogItem;
 export const updateCatalogItemStock =
   defaultCatalogService.updateCatalogItemStock;
