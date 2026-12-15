@@ -1,11 +1,45 @@
 import { Router } from 'express';
-import { getCatalogWithCache } from '../services/catalogService.js';
+import { z } from 'zod';
+import {
+  addCatalogItem,
+  getCatalogWithCache,
+  removeCatalogItem,
+  resetCatalogToDefaults,
+  updateActiveClubProfile,
+} from '../services/catalogService.js';
 
 export const catalogRouter = Router();
 
+const hexColorRegex = /^#[0-9a-fA-F]{6}$/;
+
+const updateClubSchema = z.object({
+  presetId: z.string().trim().min(1).max(60).optional(),
+  clubName: z.string().trim().min(2).max(80).optional(),
+  shortName: z.string().trim().min(2).max(32).optional(),
+  stadiumName: z.string().trim().min(2).max(80).optional(),
+  city: z.string().trim().min(2).max(60).optional(),
+  eventName: z.string().trim().min(3).max(120).optional(),
+  eventDate: z.string().trim().min(2).max(60).optional(),
+  emblem: z.string().trim().min(1).max(4).optional(),
+  primaryColor: z.string().regex(hexColorRegex).optional(),
+  accentColor: z.string().regex(hexColorRegex).optional(),
+  tagline: z.string().trim().min(4).max(160).optional(),
+});
+
+const createItemSchema = z.object({
+  section: z.enum(['TICKET', 'FOOD_DRINK', 'SOUVENIR']),
+  name: z.string().trim().min(2).max(100),
+  description: z.string().trim().min(4).max(240),
+  price: z.coerce.number().positive().max(100000),
+  category: z.string().trim().min(2).max(60),
+  badge: z.string().trim().max(30).optional(),
+  stock: z.coerce.number().int().min(1).max(100000).optional(),
+  pickupOrGate: z.string().trim().max(80).optional(),
+});
+
 /**
  * GET /api/v1/catalog
- * Sirve boletos de partido y menú de barra desde Redis con soporte ETag + Cache-Control.
+ * Sirve perfil del club/estadio, entradas, alimentos/bebidas y souvenirs desde Redis (ETag + Cache-Control).
  */
 catalogRouter.get('/', async (req, res, next) => {
   try {
@@ -22,6 +56,90 @@ catalogRouter.get('/', async (req, res, next) => {
     }
 
     res.status(200).json(catalog);
+  } catch (error) {
+    next(error);
+  }
+});
+
+/**
+ * POST /api/v1/catalog/club
+ * Actualiza el perfil marca blanca del club/estadio activo o cambia a un preset.
+ */
+catalogRouter.post('/club', async (req, res, next) => {
+  try {
+    const parsed = updateClubSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        error: 'VALIDATION_ERROR',
+        message: 'Datos inválidos para configurar el club o estadio.',
+        issues: parsed.error.flatten(),
+      });
+      return;
+    }
+
+    await updateActiveClubProfile(parsed.data);
+    const { catalog } = await getCatalogWithCache();
+    res.status(200).json({ catalog });
+  } catch (error) {
+    next(error);
+  }
+});
+
+/**
+ * POST /api/v1/catalog/items
+ * Permite a la administración del club/estadio agregar entradas, alimentos/bebidas o souvenirs al catálogo.
+ */
+catalogRouter.post('/items', async (req, res, next) => {
+  try {
+    const parsed = createItemSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        error: 'VALIDATION_ERROR',
+        message: 'Datos inválidos para agregar un producto al catálogo.',
+        issues: parsed.error.flatten(),
+      });
+      return;
+    }
+
+    const item = await addCatalogItem(parsed.data);
+    const { catalog } = await getCatalogWithCache();
+    res.status(201).json({ item, catalog });
+  } catch (error) {
+    next(error);
+  }
+});
+
+/**
+ * DELETE /api/v1/catalog/items/:id
+ * Retira un producto del catálogo activo del club/estadio.
+ */
+catalogRouter.delete('/items/:id', async (req, res, next) => {
+  try {
+    const removed = await removeCatalogItem(req.params.id);
+    if (!removed) {
+      res.status(404).json({
+        error: 'CATALOG_ITEM_NOT_FOUND',
+        message: 'No se encontró el artículo solicitado en el catálogo.',
+      });
+      return;
+    }
+
+    const { catalog } = await getCatalogWithCache();
+    res.status(200).json({ removed: true, catalog });
+  } catch (error) {
+    next(error);
+  }
+});
+
+/**
+ * POST /api/v1/catalog/reset
+ * Restaura los artículos predeterminados del club activo.
+ */
+catalogRouter.post('/reset', async (_req, res, next) => {
+  try {
+    await resetCatalogToDefaults();
+    const { catalog } = await getCatalogWithCache();
+    res.status(200).json({ catalog });
   } catch (error) {
     next(error);
   }

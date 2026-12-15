@@ -1,7 +1,7 @@
 {
-  "name": "CoDi Gol — Estadio Express",
+  "name": "CoDi Gol — Clubes y Estadios",
   "short_name": "CoDi Gol",
-  "description": "Boletos digitales y pedidos express en estadio con CoDi vía Pey y pases QR offline.",
+  "description": "Plataforma marca blanca para clubes y estadios: entradas, alimentos, bebidas y souvenirs oficiales con CoDi vía Pey.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#0b1320",

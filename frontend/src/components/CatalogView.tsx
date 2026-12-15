@@ -1,8 +1,9 @@
-import { useMemo, useState } from 'react';
-import type { CatalogItem, OrderType } from '../types/api';
+import { useEffect, useMemo, useState } from 'react';
+import type { CatalogItem, CatalogSection, ClubProfile } from '../types/api';
 
 interface CatalogViewProps {
-  orderType: OrderType;
+  section: CatalogSection;
+  club: ClubProfile;
   items: CatalogItem[];
   activeIdempotencyKey: string;
   submitting: boolean;
@@ -14,7 +15,8 @@ interface CatalogViewProps {
 }
 
 export function CatalogView({
-  orderType,
+  section,
+  club,
   items,
   activeIdempotencyKey,
   submitting,
@@ -22,7 +24,24 @@ export function CatalogView({
   onCheckout,
 }: CatalogViewProps) {
   const [quantities, setQuantities] = useState<Record<string, number>>({});
-  const [customerName, setCustomerName] = useState('Aficionado CoDi Gol');
+  const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
+  const [customerName, setCustomerName] = useState('Aficionado del Club');
+
+  // Al cambiar de sección (Entradas / Alimentos / Souvenirs) limpiamos selección y filtro
+  useEffect(() => {
+    setQuantities({});
+    setSelectedCategory('ALL');
+  }, [section]);
+
+  const categories = useMemo(() => {
+    const unique = Array.from(new Set(items.map((item) => item.category)));
+    return unique;
+  }, [items]);
+
+  const visibleItems = useMemo(() => {
+    if (selectedCategory === 'ALL') return items;
+    return items.filter((item) => item.category === selectedCategory);
+  }, [items, selectedCategory]);
 
   const updateQty = (id: string, delta: number) => {
     setQuantities((prev) => {
@@ -46,6 +65,11 @@ export function CatalogView({
       }));
   }, [items, quantities]);
 
+  const totalCount = useMemo(
+    () => selectedItems.reduce((sum, entry) => sum + entry.quantity, 0),
+    [selectedItems]
+  );
+
   const total = useMemo(
     () =>
       selectedItems.reduce(
@@ -54,6 +78,27 @@ export function CatalogView({
       ),
     [selectedItems]
   );
+
+  const sectionCopy =
+    section === 'TICKET'
+      ? {
+          title: `🎟️ Entradas Oficiales — ${club.stadiumName}`,
+          subtitle: `Compra tus boletos de ${club.clubName} con CoDi 0% comisión y guarda tu pase QR offline.`,
+          cta: 'Comprar Entradas con CoDi',
+        }
+      : section === 'SOUVENIR'
+        ? {
+            title: `🧣 Tienda Oficial de Souvenirs — ${club.clubName}`,
+            subtitle:
+              'Jerseys, bufandas y coleccionables oficiales del equipo. Paga con CoDi y recoge sin fila con tu QR.',
+            cta: 'Pagar Souvenirs con CoDi',
+          }
+        : {
+            title: `🍺 Alimentos y Bebidas — Barra Express`,
+            subtitle:
+              'Pide desde tu asiento antes o durante el medio tiempo; cobro idempotente a prueba de señal débil.',
+            cta: 'Ordenar con CoDi',
+          };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -72,62 +117,109 @@ export function CatalogView({
     <div className="catalog-section">
       <div className="section-header">
         <div>
-          <h2>
-            {orderType === 'TICKET'
-              ? '🎟️ Boletos Digitales de Acceso'
-              : '🍺 Barra Express — Sin Filas'}
-          </h2>
-          <p className="muted">
-            {orderType === 'TICKET'
-              ? 'Paga con CoDi vía Pey sin comisiones de tarjeta y guarda tu QR offline.'
-              : 'Ordena desde tu asiento en medio tiempo; idempotencia garantizada ante señal débil.'}
-          </p>
+          <h2>{sectionCopy.title}</h2>
+          <p className="muted">{sectionCopy.subtitle}</p>
         </div>
       </div>
 
-      <div className="cards-grid">
-        {items.map((item) => {
-          const qty = quantities[item.id] ?? 0;
-          return (
-            <article key={item.id} className={`item-card ${qty > 0 ? 'selected' : ''}`}>
-              <div className="item-card-top">
-                <span className="category-pill">{item.category}</span>
-                {item.badge ? <span className="badge-accent">{item.badge}</span> : null}
-              </div>
-              <h3>{item.name}</h3>
-              <p className="item-desc">{item.description}</p>
-              <div className="item-footer">
-                <strong className="price">${item.price.toFixed(2)} MXN</strong>
-                <div className="qty-controls">
-                  <button
-                    type="button"
-                    className="btn-icon"
-                    onClick={() => updateQty(item.id, -1)}
-                    disabled={qty === 0}
-                    aria-label={`Quitar ${item.name}`}
-                  >
-                    −
-                  </button>
-                  <span className="qty-value">{qty}</span>
-                  <button
-                    type="button"
-                    className="btn-icon"
-                    onClick={() => updateQty(item.id, 1)}
-                    aria-label={`Agregar ${item.name}`}
-                  >
-                    +
-                  </button>
+      {categories.length > 1 ? (
+        <div className="filter-pills" role="group" aria-label="Filtrar por categoría">
+          <button
+            type="button"
+            className={`filter-pill ${selectedCategory === 'ALL' ? 'active' : ''}`}
+            onClick={() => setSelectedCategory('ALL')}
+          >
+            Todas ({items.length})
+          </button>
+          {categories.map((cat) => (
+            <button
+              key={cat}
+              type="button"
+              className={`filter-pill ${selectedCategory === cat ? 'active' : ''}`}
+              onClick={() => setSelectedCategory(cat)}
+            >
+              {cat}
+            </button>
+          ))}
+        </div>
+      ) : null}
+
+      {visibleItems.length === 0 ? (
+        <div className="empty-state">
+          <p>No hay artículos publicados en esta sección todavía.</p>
+          <p className="muted">
+            Puedes agregar productos en cualquier momento desde el Panel del Club.
+          </p>
+        </div>
+      ) : (
+        <div className="cards-grid">
+          {visibleItems.map((item) => {
+            const qty = quantities[item.id] ?? 0;
+            return (
+              <article
+                key={item.id}
+                className={`item-card ${qty > 0 ? 'selected' : ''}`}
+              >
+                <div className="item-card-top">
+                  <span className="category-pill">{item.category}</span>
+                  {item.badge ? (
+                    <span className="badge-accent">{item.badge}</span>
+                  ) : null}
                 </div>
-              </div>
-            </article>
-          );
-        })}
-      </div>
+                <h3>{item.name}</h3>
+                <p className="item-desc">{item.description}</p>
+
+                <div className="item-meta-row">
+                  {item.meta?.gate ? (
+                    <span className="meta-chip">🚪 {item.meta.gate}</span>
+                  ) : null}
+                  {item.meta?.pickup ? (
+                    <span className="meta-chip">📍 {item.meta.pickup}</span>
+                  ) : null}
+                  {item.meta?.prepTime ? (
+                    <span className="meta-chip">⏱️ {item.meta.prepTime}</span>
+                  ) : null}
+                  {item.meta?.sizes ? (
+                    <span className="meta-chip">👕 {item.meta.sizes}</span>
+                  ) : null}
+                  {typeof item.stock === 'number' ? (
+                    <span className="meta-chip">Disponibles: {item.stock}</span>
+                  ) : null}
+                </div>
+
+                <div className="item-footer">
+                  <strong className="price">${item.price.toFixed(2)} MXN</strong>
+                  <div className="qty-controls">
+                    <button
+                      type="button"
+                      className="btn-icon"
+                      onClick={() => updateQty(item.id, -1)}
+                      disabled={qty === 0}
+                      aria-label={`Quitar ${item.name}`}
+                    >
+                      −
+                    </button>
+                    <span className="qty-value">{qty}</span>
+                    <button
+                      type="button"
+                      className="btn-icon"
+                      onClick={() => updateQty(item.id, 1)}
+                      aria-label={`Agregar ${item.name}`}
+                    >
+                      +
+                    </button>
+                  </div>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
 
       <form className="checkout-bar" onSubmit={handleSubmit}>
-        <div className="checkout-inputs">
+        <div className="checkout-row">
           <label className="field">
-            <span>Nombre del titular</span>
+            <span>Nombre del titular / aficionado</span>
             <input
               type="text"
               value={customerName}
@@ -137,9 +229,35 @@ export function CatalogView({
               minLength={2}
             />
           </label>
+
+          <div className="checkout-summary-action">
+            <div>
+              <span className="muted">
+                {totalCount > 0
+                  ? `${totalCount} ${totalCount === 1 ? 'artículo' : 'artículos'} · CoDi 0% comisión`
+                  : 'Selecciona artículos para pagar'}
+              </span>
+              <div className="total-amount">${total.toFixed(2)} MXN</div>
+            </div>
+            <button
+              type="submit"
+              className="btn-primary"
+              disabled={selectedItems.length === 0 || submitting}
+            >
+              {submitting ? 'Generando cobro CoDi...' : sectionCopy.cta}
+            </button>
+          </div>
+        </div>
+
+        <details className="tech-details">
+          <summary>
+            🛡️ Protección anti-duplicados (Idempotency-Key activa)
+          </summary>
           <div className="idemp-box">
             <div>
-              <span className="idemp-label">Idempotency-Key activa (UUID v4)</span>
+              <span className="idemp-label">
+                Llave UUID v4 enviada en cada reintento de compra
+              </span>
               <code className="idemp-code">{activeIdempotencyKey}</code>
             </div>
             <button
@@ -148,24 +266,10 @@ export function CatalogView({
               onClick={onRotateIdempotencyKey}
               title="Generar nueva intención de compra"
             >
-              Nueva llave
+              Rotar llave
             </button>
           </div>
-        </div>
-
-        <div className="checkout-action">
-          <div>
-            <span className="muted">Total a pagar con CoDi</span>
-            <div className="total-amount">${total.toFixed(2)} MXN</div>
-          </div>
-          <button
-            type="submit"
-            className="btn-primary"
-            disabled={selectedItems.length === 0 || submitting}
-          >
-            {submitting ? 'Generando cobro CoDi...' : 'Pagar con CoDi (Pey)'}
-          </button>
-        </div>
+        </details>
       </form>
     </div>
   );

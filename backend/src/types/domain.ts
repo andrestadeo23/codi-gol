@@ -1,11 +1,27 @@
 export type OrderType = 'TICKET' | 'CONCESSION';
 
+export type CatalogSection = 'TICKET' | 'FOOD_DRINK' | 'SOUVENIR';
+
 export type OrderStatus =
   | 'PENDING_PAYMENT'
   | 'PAID'
   | 'REDEEMED'
   | 'EXPIRED'
   | 'FAILED';
+
+export interface ClubProfile {
+  id: string;
+  clubName: string;
+  shortName: string;
+  stadiumName: string;
+  city: string;
+  eventName: string;
+  eventDate: string;
+  emblem: string;
+  primaryColor: string;
+  accentColor: string;
+  tagline: string;
+}
 
 export interface OrderItemInput {
   catalogItemId: string;
@@ -41,12 +57,14 @@ export interface OrderRecord {
 export interface CatalogItem {
   id: string;
   orderType: OrderType;
+  section: CatalogSection;
   name: string;
   description: string;
   price: number;
   currency: 'MXN';
   category: string;
   badge?: string;
+  stock?: number;
   meta?: Record<string, string>;
 }
 
@@ -55,8 +73,11 @@ export interface CatalogResponse {
   eventName: string;
   stadium: string;
   updatedAt: string;
+  club: ClubProfile;
+  presets: ClubProfile[];
   tickets: CatalogItem[];
   concessions: CatalogItem[];
+  souvenirs: CatalogItem[];
 }
 
 export interface RedemptionTokenPayload {

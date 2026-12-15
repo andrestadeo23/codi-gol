@@ -47,7 +47,7 @@ export function createApp() {
         env.corsOrigin === '*'
           ? true
           : env.corsOrigin.split(',').map((s) => s.trim()),
-      methods: ['GET', 'POST', 'OPTIONS'],
+      methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
       allowedHeaders: [
         'Content-Type',
         'Idempotency-Key',

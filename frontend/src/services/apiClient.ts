@@ -1,10 +1,14 @@
 import type {
+  CatalogItem,
   CatalogResponse,
+  CreateCatalogItemInput,
   CreateOrderResult,
   OrderDTO,
   OrderType,
+  OrdersDashboardSummary,
   RedeemResponse,
   SimulateWebhookResult,
+  UpdateClubProfileInput,
 } from '../types/api';
 import {
   loadCachedCatalog,
@@ -46,7 +50,7 @@ async function parseErrorResponse(res: Response): Promise<never> {
  * Cache-First para el catálogo: devuelve caché local inmediatamente si existe
  * y revalida contra Redis/API usando ETag (`If-None-Match`).
  */
-export async function fetchCatalogCacheFirst(): Promise<{
+export async function fetchCatalogCacheFirst(forceNetwork = false): Promise<{
   catalog: CatalogResponse;
   source: 'network' | 'etag-cache' | 'offline-cache';
   redisCacheHeader: string | null;
@@ -55,7 +59,7 @@ export async function fetchCatalogCacheFirst(): Promise<{
 
   try {
     const headers: Record<string, string> = { Accept: 'application/json' };
-    if (etag) {
+    if (etag && !forceNetwork) {
       headers['If-None-Match'] = etag;
     }
 
@@ -90,6 +94,88 @@ export async function fetchCatalogCacheFirst(): Promise<{
     }
     throw error;
   }
+}
+
+export async function updateClubProfile(
+  input: UpdateClubProfileInput
+): Promise<CatalogResponse> {
+  const res = await fetch(`${API_BASE}/api/v1/catalog/club`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  });
+
+  if (!res.ok) {
+    await parseErrorResponse(res);
+  }
+
+  const data = (await res.json()) as { catalog: CatalogResponse };
+  saveCachedCatalog(data.catalog, null);
+  return data.catalog;
+}
+
+export async function createCatalogItem(
+  input: CreateCatalogItemInput
+): Promise<{ item: CatalogItem; catalog: CatalogResponse }> {
+  const res = await fetch(`${API_BASE}/api/v1/catalog/items`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(input),
+  });
+
+  if (!res.ok) {
+    await parseErrorResponse(res);
+  }
+
+  const data = (await res.json()) as {
+    item: CatalogItem;
+    catalog: CatalogResponse;
+  };
+  saveCachedCatalog(data.catalog, null);
+  return data;
+}
+
+export async function deleteCatalogItem(
+  itemId: string
+): Promise<CatalogResponse> {
+  const res = await fetch(
+    `${API_BASE}/api/v1/catalog/items/${encodeURIComponent(itemId)}`,
+    {
+      method: 'DELETE',
+    }
+  );
+
+  if (!res.ok) {
+    await parseErrorResponse(res);
+  }
+
+  const data = (await res.json()) as { catalog: CatalogResponse };
+  saveCachedCatalog(data.catalog, null);
+  return data.catalog;
+}
+
+export async function resetClubCatalog(): Promise<CatalogResponse> {
+  const res = await fetch(`${API_BASE}/api/v1/catalog/reset`, {
+    method: 'POST',
+  });
+
+  if (!res.ok) {
+    await parseErrorResponse(res);
+  }
+
+  const data = (await res.json()) as { catalog: CatalogResponse };
+  saveCachedCatalog(data.catalog, null);
+  return data.catalog;
+}
+
+export async function fetchOrdersDashboard(
+  limit = 30
+): Promise<OrdersDashboardSummary> {
+  const res = await fetch(`${API_BASE}/api/v1/orders?limit=${limit}`);
+  if (!res.ok) {
+    await parseErrorResponse(res);
+  }
+  return (await res.json()) as OrdersDashboardSummary;
 }
 
 export async function createOrderWithIdempotency(input: {

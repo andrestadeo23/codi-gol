@@ -3,11 +3,18 @@ import {
   fetchOrderStatus,
   simulatePeyWebhook,
 } from '../services/apiClient';
-import type { OrderDTO, SimulateWebhookResult } from '../types/api';
+import {
+  getSectionLabel,
+  inferOrderSection,
+  type ClubProfile,
+  type OrderDTO,
+  type SimulateWebhookResult,
+} from '../types/api';
 import { QrCodeImage } from './QrCodeImage';
 
 interface PaymentModalProps {
   order: OrderDTO;
+  club: ClubProfile;
   replayedFromRedis: boolean;
   onOrderUpdated: (order: OrderDTO) => void;
   onRetrySameKey: () => Promise<void>;
@@ -17,6 +24,7 @@ interface PaymentModalProps {
 
 export function PaymentModal({
   order,
+  club,
   replayedFromRedis,
   onOrderUpdated,
   onRetrySameKey,
@@ -27,6 +35,9 @@ export function PaymentModal({
   const [retrying, setRetrying] = useState(false);
   const [simFeedback, setSimFeedback] = useState<string | null>(null);
   const [simDetails, setSimDetails] = useState<SimulateWebhookResult | null>(null);
+
+  const section = inferOrderSection(order);
+  const sectionMeta = getSectionLabel(section);
 
   // Polling suave mientras esté pendiente de pago
   useEffect(() => {
@@ -93,15 +104,27 @@ export function PaymentModal({
       <div className="modal-card">
         <div className="modal-header">
           <div>
-            <span className={`status-badge status-${order.status.toLowerCase()}`}>
-              {order.status}
-            </span>
+            <div className="item-meta-row">
+              <span className="category-pill">
+                {sectionMeta.icon} {sectionMeta.label}
+              </span>
+              <span className={`status-badge status-${order.status.toLowerCase()}`}>
+                {order.status}
+              </span>
+            </div>
             <h3>
-              {order.orderType === 'TICKET' ? 'Cobro de Boleto' : 'Cobro Barra Express'} — $
-              {order.totalAmount.toFixed(2)} MXN
+              {club.shortName} — ${order.totalAmount.toFixed(2)} MXN
             </h3>
+            <p className="muted" style={{ fontSize: '0.82rem', marginTop: '0.2rem' }}>
+              {order.items.map((item) => `${item.quantity}x ${item.name}`).join(' · ')}
+            </p>
           </div>
-          <button type="button" className="btn-icon" onClick={onClose} aria-label="Cerrar">
+          <button
+            type="button"
+            className="btn-icon"
+            onClick={onClose}
+            aria-label="Cerrar"
+          >
             ✕
           </button>
         </div>
@@ -114,27 +137,12 @@ export function PaymentModal({
           </div>
         ) : null}
 
-        <div className="order-meta-grid">
-          <div>
-            <span className="meta-label">Order ID</span>
-            <code>{order.id}</code>
-          </div>
-          <div>
-            <span className="meta-label">Pey Charge ID</span>
-            <code>{order.peyChargeId ?? '—'}</code>
-          </div>
-          <div>
-            <span className="meta-label">Idempotency-Key</span>
-            <code>{order.idempotencyKey}</code>
-          </div>
-        </div>
-
         {order.status === 'PENDING_PAYMENT' && order.codiPayload ? (
           <div className="qr-stage">
             <QrCodeImage
               value={order.codiPayload}
-              size={200}
-              label="Escanea con tu app bancaria CoDi (vía Pey)"
+              size={215}
+              label={`Escanea con tu app bancaria CoDi para pagar a ${club.clubName}`}
             />
           </div>
         ) : null}
@@ -143,7 +151,7 @@ export function PaymentModal({
           <div className="paid-banner">
             <div className="alert-success">
               ✅ <strong>¡Pago CoDi confirmado!</strong> Tu pase QR firmado ya está guardado en
-              caché local para mostrarse incluso sin internet.
+              caché local para mostrarse en {club.stadiumName} incluso sin internet.
             </div>
             <QrCodeImage
               value={order.redemptionToken}
@@ -156,52 +164,71 @@ export function PaymentModal({
           </div>
         ) : null}
 
-        <div className="demo-panel">
-          <h4>🧪 Panel de Pruebas Demo (Idempotencia + Simulador Webhook Pey)</h4>
-          <div className="demo-actions">
-            <button
-              type="button"
-              className="btn-secondary"
-              disabled={retrying}
-              onClick={handleRetry}
-            >
-              {retrying
-                ? 'Reenviando...'
-                : '🔁 Probar Doble Clic (misma Idempotency-Key)'}
-            </button>
-            <button
-              type="button"
-              className="btn-success"
-              disabled={simulating}
-              onClick={() => void handleSimulate('approved', false)}
-            >
-              ✅ Simular Pago Aprobado
-            </button>
-            <button
-              type="button"
-              className="btn-success-outline"
-              disabled={simulating}
-              onClick={() => void handleSimulate('approved', true)}
-            >
-              ⚡ Aprobar + Reenvío Webhook Duplicado
-            </button>
-            <button
-              type="button"
-              className="btn-danger-outline"
-              disabled={simulating || order.status === 'PAID'}
-              onClick={() => void handleSimulate('rejected', false)}
-            >
-              ❌ Simular Pago Rechazado
-            </button>
+        <details className="demo-drawer">
+          <summary>
+            🧪 Modo Demo y Diagnóstico Técnico (Idempotencia + Simulador Webhook Pey)
+          </summary>
+          <div className="demo-drawer-body">
+            <div className="order-meta-grid">
+              <div>
+                <span className="meta-label">Order ID</span>
+                <code>{order.id}</code>
+              </div>
+              <div>
+                <span className="meta-label">Pey Charge ID</span>
+                <code>{order.peyChargeId ?? '—'}</code>
+              </div>
+              <div>
+                <span className="meta-label">Idempotency-Key</span>
+                <code>{order.idempotencyKey}</code>
+              </div>
+            </div>
+
+            <div className="demo-actions">
+              <button
+                type="button"
+                className="btn-secondary btn-sm"
+                disabled={retrying}
+                onClick={handleRetry}
+              >
+                {retrying
+                  ? 'Reenviando...'
+                  : '🔁 Probar Doble Clic (misma Idempotency-Key)'}
+              </button>
+              <button
+                type="button"
+                className="btn-success btn-sm"
+                disabled={simulating}
+                onClick={() => void handleSimulate('approved', false)}
+              >
+                ✅ Simular Pago Aprobado
+              </button>
+              <button
+                type="button"
+                className="btn-success-outline btn-sm"
+                disabled={simulating}
+                onClick={() => void handleSimulate('approved', true)}
+              >
+                ⚡ Aprobar + Webhook Duplicado
+              </button>
+              <button
+                type="button"
+                className="btn-danger-outline btn-sm"
+                disabled={simulating || order.status === 'PAID'}
+                onClick={() => void handleSimulate('rejected', false)}
+              >
+                ❌ Simular Rechazo
+              </button>
+            </div>
+            {simFeedback ? <p className="sim-feedback">{simFeedback}</p> : null}
+            {simDetails ? (
+              <details className="sim-json">
+                <summary>Ver respuesta del simulador HMAC</summary>
+                <pre>{JSON.stringify(simDetails, null, 2)}</pre>
+              </details>
+            ) : null}
           </div>
-          {simFeedback ? <p className="sim-feedback">{simFeedback}</p> : null}
-          {simDetails ? (
-            <details className="sim-json">
-              <summary>Ver respuesta del simulador HMAC</summary>
-              <pre>{JSON.stringify(simDetails, null, 2)}</pre>
-            </details>
-          ) : null}
-        </div>
+        </details>
       </div>
     </div>
   );

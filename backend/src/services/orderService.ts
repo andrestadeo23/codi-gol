@@ -15,7 +15,7 @@ import {
   sumCents,
   toCents,
 } from '../utils/money.js';
-import { findCatalogItemById } from './catalogService.js';
+import { findCatalogItemById, getActiveClubProfile } from './catalogService.js';
 import { peyClient } from './peyClient.js';
 import {
   signRedemptionToken,
@@ -130,7 +130,10 @@ export async function createOrder(
       unitPrice: centsToAmount(unitPriceCents),
       quantity: item.quantity,
       subtotal: centsToAmount(subtotalCents),
-      meta: catalogItem.meta,
+      meta: {
+        ...(catalogItem.meta ?? {}),
+        section: catalogItem.section,
+      },
     });
   }
 
@@ -182,8 +185,17 @@ export async function createOrder(
   );
 
   const pendingOrder = insertResult.rows[0];
-  const conceptPrefix = input.orderType === 'TICKET' ? 'Boleto' : 'Barra';
-  const concept = `${conceptPrefix} CoDiGol ${summarizeItems(snapshots)}`;
+  const club = getActiveClubProfile();
+  const isSouvenirOrder =
+    input.orderType === 'CONCESSION' &&
+    snapshots.every((s) => s.meta?.section === 'SOUVENIR');
+  const conceptPrefix =
+    input.orderType === 'TICKET'
+      ? 'Boleto'
+      : isSouvenirOrder
+        ? 'Tienda'
+        : 'Barra';
+  const concept = `${conceptPrefix} ${club.shortName} ${summarizeItems(snapshots)}`;
 
   try {
     const charge = await peyClient.createCodiCharge({
@@ -225,6 +237,87 @@ export async function getOrderById(id: string): Promise<OrderPublicDTO | null> {
   );
   if (result.rows.length === 0) return null;
   return toOrderDTO(result.rows[0]);
+}
+
+export interface OrdersDashboardSummary {
+  totalOrders: number;
+  paidOrRedeemedCount: number;
+  pendingCount: number;
+  redeemedCount: number;
+  paidRevenueMxn: number;
+  estimatedCardFeeSavingsMxn: number;
+  revenueBySection: {
+    tickets: number;
+    concessions: number;
+    souvenirs: number;
+  };
+  orders: OrderPublicDTO[];
+}
+
+function classifyOrderSection(
+  order: OrderPublicDTO
+): 'tickets' | 'concessions' | 'souvenirs' {
+  if (order.orderType === 'TICKET') return 'tickets';
+  const hasSouvenir = order.items.some(
+    (item) =>
+      item.meta?.section === 'SOUVENIR' || item.catalogItemId.startsWith('mer-')
+  );
+  return hasSouvenir ? 'souvenirs' : 'concessions';
+}
+
+export async function listRecentOrdersAndSummary(
+  limit = 30
+): Promise<OrdersDashboardSummary> {
+  const safeLimit = Math.max(1, Math.min(100, limit));
+  const result = await query<OrderRecord>(
+    `SELECT * FROM orders ORDER BY created_at DESC LIMIT $1`,
+    [safeLimit]
+  );
+
+  const orders = result.rows.map(toOrderDTO);
+  let paidRevenueCents = 0;
+  let paidOrRedeemedCount = 0;
+  let pendingCount = 0;
+  let redeemedCount = 0;
+  let ticketsCents = 0;
+  let concessionsCents = 0;
+  let souvenirsCents = 0;
+
+  for (const order of orders) {
+    if (order.status === 'PENDING_PAYMENT') {
+      pendingCount += 1;
+    }
+    if (order.status === 'PAID' || order.status === 'REDEEMED') {
+      paidOrRedeemedCount += 1;
+      if (order.status === 'REDEEMED') redeemedCount += 1;
+      const cents = toCents(order.totalAmount);
+      paidRevenueCents += cents;
+
+      const bucket = classifyOrderSection(order);
+      if (bucket === 'tickets') ticketsCents += cents;
+      else if (bucket === 'souvenirs') souvenirsCents += cents;
+      else concessionsCents += cents;
+    }
+  }
+
+  const paidRevenueMxn = centsToAmount(paidRevenueCents);
+  // Ahorro estimado frente a comisión típica de tarjeta/gateway (~3.5% + IVA)
+  const estimatedCardFeeSavingsMxn = Number((paidRevenueMxn * 0.035).toFixed(2));
+
+  return {
+    totalOrders: orders.length,
+    paidOrRedeemedCount,
+    pendingCount,
+    redeemedCount,
+    paidRevenueMxn,
+    estimatedCardFeeSavingsMxn,
+    revenueBySection: {
+      tickets: centsToAmount(ticketsCents),
+      concessions: centsToAmount(concessionsCents),
+      souvenirs: centsToAmount(souvenirsCents),
+    },
+    orders,
+  };
 }
 
 export async function getOrderByChargeId(

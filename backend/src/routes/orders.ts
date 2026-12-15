@@ -4,6 +4,7 @@ import { idempotencyMiddleware } from '../middleware/idempotency.js';
 import {
   createOrder,
   getOrderById,
+  listRecentOrdersAndSummary,
 } from '../services/orderService.js';
 
 export const ordersRouter = Router();
@@ -24,6 +25,21 @@ const createOrderSchema = z.object({
 });
 
 const uuidSchema = z.string().uuid();
+
+/**
+ * GET /api/v1/orders
+ * Resumen de ventas y órdenes recientes para el Panel de Administración del Club/Estadio.
+ */
+ordersRouter.get('/', async (req, res, next) => {
+  try {
+    const rawLimit = Number(req.query.limit ?? 30);
+    const limit = Number.isFinite(rawLimit) ? rawLimit : 30;
+    const summary = await listRecentOrdersAndSummary(limit);
+    res.status(200).json(summary);
+  } catch (error) {
+    next(error);
+  }
+});
 
 /**
  * POST /api/v1/orders
