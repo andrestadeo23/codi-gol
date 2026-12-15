@@ -1,0 +1,18 @@
+{
+  "name": "CoDi Gol — Estadio Express",
+  "short_name": "CoDi Gol",
+  "description": "Boletos digitales y pedidos express en estadio con CoDi vía Pey y pases QR offline.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0b1320",
+  "theme_color": "#10b981",
+  "orientation": "portrait",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

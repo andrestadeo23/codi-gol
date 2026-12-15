@@ -1,0 +1,21 @@
+{
+  "name": "codi-gol-monorepo",
+  "version": "1.0.0",
+  "private": true,
+  "description": "CoDi Gol — Boletos Digitales y Pedidos Express en Estadio con CoDi vía Pey",
+  "workspaces": [
+    "backend",
+    "frontend"
+  ],
+  "scripts": {
+    "dev:backend": "npm --workspace backend run dev",
+    "dev:frontend": "npm --workspace frontend run dev",
+    "build": "npm --workspace backend run build && npm --workspace frontend run build",
+    "build:backend": "npm --workspace backend run build",
+    "build:frontend": "npm --workspace frontend run build",
+    "typecheck": "npm --workspace backend run typecheck && npm --workspace frontend run typecheck",
+    "test:webhook": "npm --workspace backend run test:webhook",
+    "docker:up": "docker compose up -d",
+    "docker:down": "docker compose down"
+  }
+}
