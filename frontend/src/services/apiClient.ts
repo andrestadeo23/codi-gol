@@ -1,8 +1,10 @@
 import type {
+  AuthSession,
   CatalogItem,
   CatalogResponse,
   CreateCatalogItemInput,
   CreateOrderResult,
+  OperatorRole,
   OrderDTO,
   OrderType,
   OrdersDashboardSummary,
@@ -10,6 +12,11 @@ import type {
   SimulateWebhookResult,
   UpdateClubProfileInput,
 } from '../types/api';
+import {
+  clearAuthSession,
+  loadAuthSession,
+  saveAuthSession,
+} from './authStorage';
 import {
   loadCachedCatalog,
   saveCachedCatalog,
@@ -32,18 +39,87 @@ export class ApiClientError extends Error {
   }
 }
 
+function getAuthHeaders(): Record<string, string> {
+  const session = loadAuthSession();
+  if (!session?.token) return {};
+  return { Authorization: `Bearer ${session.token}` };
+}
+
 async function parseErrorResponse(res: Response): Promise<never> {
   const body = (await res.json().catch(() => ({}))) as {
     error?: string;
     message?: string;
     details?: unknown;
   };
+  const code = body.error ?? `HTTP_${res.status}`;
+  if (
+    res.status === 401 &&
+    (code === 'TOKEN_EXPIRED' || code === 'INVALID_TOKEN' || code === 'AUTH_REQUIRED')
+  ) {
+    clearAuthSession();
+    window.dispatchEvent(new CustomEvent('codigol:auth-expired'));
+  }
   throw new ApiClientError(
-    body.error ?? `HTTP_${res.status}`,
+    code,
     body.message ?? `Error de comunicación con el servidor (HTTP ${res.status}).`,
     res.status,
     body.details
   );
+}
+
+export async function loginOperator(input: {
+  role: OperatorRole;
+  passcode: string;
+  operatorName?: string;
+}): Promise<AuthSession> {
+  const res = await fetch(`${API_BASE}/api/v1/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      role: input.role,
+      passcode: input.passcode,
+      operatorName: input.operatorName?.trim() || undefined,
+    }),
+  });
+
+  if (!res.ok) {
+    const body = (await res.json().catch(() => ({}))) as {
+      error?: string;
+      message?: string;
+      details?: unknown;
+    };
+    throw new ApiClientError(
+      body.error ?? `HTTP_${res.status}`,
+      body.message ?? 'Credenciales inválidas.',
+      res.status,
+      body.details
+    );
+  }
+
+  const session = (await res.json()) as AuthSession;
+  saveAuthSession(session);
+  return session;
+}
+
+export async function fetchCurrentSession(): Promise<{
+  user: AuthSession['user'];
+  expiresAt: string;
+}> {
+  const res = await fetch(`${API_BASE}/api/v1/auth/me`, {
+    headers: {
+      Accept: 'application/json',
+      ...getAuthHeaders(),
+    },
+  });
+
+  if (!res.ok) {
+    await parseErrorResponse(res);
+  }
+
+  return (await res.json()) as {
+    user: AuthSession['user'];
+    expiresAt: string;
+  };
 }
 
 /**
@@ -101,7 +177,10 @@ export async function updateClubProfile(
 ): Promise<CatalogResponse> {
   const res = await fetch(`${API_BASE}/api/v1/catalog/club`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      ...getAuthHeaders(),
+    },
     body: JSON.stringify(input),
   });
 
@@ -119,7 +198,10 @@ export async function createCatalogItem(
 ): Promise<{ item: CatalogItem; catalog: CatalogResponse }> {
   const res = await fetch(`${API_BASE}/api/v1/catalog/items`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      ...getAuthHeaders(),
+    },
     body: JSON.stringify(input),
   });
 
@@ -142,6 +224,9 @@ export async function deleteCatalogItem(
     `${API_BASE}/api/v1/catalog/items/${encodeURIComponent(itemId)}`,
     {
       method: 'DELETE',
+      headers: {
+        ...getAuthHeaders(),
+      },
     }
   );
 
@@ -157,6 +242,9 @@ export async function deleteCatalogItem(
 export async function resetClubCatalog(): Promise<CatalogResponse> {
   const res = await fetch(`${API_BASE}/api/v1/catalog/reset`, {
     method: 'POST',
+    headers: {
+      ...getAuthHeaders(),
+    },
   });
 
   if (!res.ok) {
@@ -171,7 +259,12 @@ export async function resetClubCatalog(): Promise<CatalogResponse> {
 export async function fetchOrdersDashboard(
   limit = 30
 ): Promise<OrdersDashboardSummary> {
-  const res = await fetch(`${API_BASE}/api/v1/orders?limit=${limit}`);
+  const res = await fetch(`${API_BASE}/api/v1/orders?limit=${limit}`, {
+    headers: {
+      Accept: 'application/json',
+      ...getAuthHeaders(),
+    },
+  });
   if (!res.ok) {
     await parseErrorResponse(res);
   }
@@ -259,7 +352,10 @@ export async function redeemPassToken(
 ): Promise<RedeemResponse> {
   const res = await fetch(`${API_BASE}/api/v1/redeem`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      ...getAuthHeaders(),
+    },
     body: JSON.stringify({ redemptionToken }),
   });
 

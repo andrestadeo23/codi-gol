@@ -2,6 +2,18 @@ export type OrderType = 'TICKET' | 'CONCESSION';
 
 export type CatalogSection = 'TICKET' | 'FOOD_DRINK' | 'SOUVENIR';
 
+export type OperatorRole = 'ADMIN' | 'STAFF';
+
+export interface AuthSession {
+  token: string;
+  user: {
+    sub: string;
+    role: OperatorRole;
+    name: string;
+  };
+  expiresAt: string;
+}
+
 export type OrderStatus =
   | 'PENDING_PAYMENT'
   | 'PAID'

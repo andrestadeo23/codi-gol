@@ -1141,3 +1141,104 @@ button:disabled {
     justify-content: space-between;
   }
 }
+
+
+/* ==================== AUTH GATE & SESSION PILL ==================== */
+.session-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.25rem 0.55rem 0.25rem 0.7rem;
+  border-radius: 999px;
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--text);
+  background: color-mix(in srgb, var(--club-primary) 26%, rgba(15, 23, 42, 0.85));
+  border: 1px solid color-mix(in srgb, var(--club-accent) 45%, var(--border));
+}
+
+.session-logout-btn {
+  border: 1px solid var(--border);
+  background: rgba(15, 23, 42, 0.75);
+  color: var(--muted);
+  font-size: 0.72rem;
+  padding: 0.14rem 0.5rem;
+  border-radius: 999px;
+  cursor: pointer;
+  font-family: inherit;
+  transition: all 0.15s ease;
+}
+
+.session-logout-btn:hover {
+  color: #ffffff;
+  border-color: var(--border-strong);
+}
+
+.auth-gate-shell {
+  display: flex;
+  justify-content: center;
+  padding: 1.5rem 0 2.5rem;
+}
+
+.auth-gate-card {
+  width: 100%;
+  max-width: 480px;
+  background: rgba(11, 18, 32, 0.88);
+  border: 1px solid var(--border-strong);
+  border-radius: 18px;
+  padding: 1.65rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.95rem;
+  box-shadow: 0 18px 40px rgba(2, 6, 23, 0.45);
+}
+
+.auth-gate-card h2 {
+  margin: 0;
+  font-size: 1.25rem;
+}
+
+.auth-gate-badge {
+  align-self: flex-start;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  padding: 0.28rem 0.7rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--club-primary) 28%, rgba(15, 23, 42, 0.9));
+  border: 1px solid color-mix(in srgb, var(--club-accent) 50%, var(--border));
+  color: var(--text);
+}
+
+.auth-gate-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.auth-gate-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  margin-top: 0.25rem;
+}
+
+.auth-dev-hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  padding-top: 0.75rem;
+  border-top: 1px dashed var(--border);
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+
+.alert-info {
+  background: rgba(56, 189, 248, 0.12);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  color: #bae6fd;
+  padding: 0.7rem 0.9rem;
+  border-radius: 10px;
+  font-size: 0.85rem;
+}

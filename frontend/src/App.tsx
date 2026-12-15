@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type CSSProperties } from 'react';
+import { AuthGate } from './components/AuthGate';
 import { CatalogView } from './components/CatalogView';
 import { ClubAdminView } from './components/ClubAdminView';
 import { OfflinePassesView } from './components/OfflinePassesView';
@@ -8,8 +9,10 @@ import {
   ApiClientError,
   createOrderWithIdempotency,
   fetchCatalogCacheFirst,
+  fetchCurrentSession,
   updateClubProfile,
 } from './services/apiClient';
+import { clearAuthSession, loadAuthSession } from './services/authStorage';
 import {
   generateIdempotencyKey,
   loadOfflinePasses,
@@ -17,6 +20,7 @@ import {
   saveOfflinePassFromOrder,
 } from './services/offlineStorage';
 import type {
+  AuthSession,
   CatalogResponse,
   ClubProfile,
   OfflinePassRecord,
@@ -72,6 +76,36 @@ export function App() {
     loadOfflinePasses()
   );
   const [scannerToken, setScannerToken] = useState('');
+  const [authSession, setAuthSession] = useState<AuthSession | null>(() =>
+    loadAuthSession()
+  );
+
+  const isAdminAuthenticated = authSession?.user.role === 'ADMIN';
+  const isStaffAuthenticated =
+    authSession?.user.role === 'STAFF' || authSession?.user.role === 'ADMIN';
+
+  const handleLogout = useCallback(() => {
+    clearAuthSession();
+    setAuthSession(null);
+  }, []);
+
+  useEffect(() => {
+    const onExpired = () => {
+      clearAuthSession();
+      setAuthSession(null);
+    };
+    window.addEventListener('codigol:auth-expired', onExpired);
+    return () => {
+      window.removeEventListener('codigol:auth-expired', onExpired);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!authSession || !isOnline) return;
+    void fetchCurrentSession().catch(() => {
+      // Si el token expiró o fue rechazado, apiClient emite codigol:auth-expired
+    });
+  }, [authSession?.token, isOnline]);
 
   useEffect(() => {
     const onOnline = () => setIsOnline(true);
@@ -205,7 +239,7 @@ export function App() {
                 <span className="platform-name">CoDi Gol</span>
                 <span className="platform-chip">Clubes & Estadios</span>
               </div>
-              {catalog && catalog.presets.length > 0 ? (
+              {isAdminAuthenticated && catalog && catalog.presets.length > 0 ? (
                 <select
                   className="club-switcher-select"
                   aria-label="Cambiar club o estadio activo"
@@ -225,7 +259,7 @@ export function App() {
                 </select>
               ) : (
                 <div className="muted" style={{ fontSize: '0.8rem' }}>
-                  {activeClub.clubName}
+                  {activeClub.clubName} · {activeClub.stadiumName}
                 </div>
               )}
             </div>
@@ -256,6 +290,20 @@ export function App() {
           </nav>
 
           <div className="topbar-meta">
+            {authSession ? (
+              <div className="session-pill" title={`Operador: ${authSession.user.name}`}>
+                <span>
+                  {authSession.user.role === 'ADMIN' ? '👑 Admin' : '🛡️ Staff'}
+                </span>
+                <button
+                  type="button"
+                  className="session-logout-btn"
+                  onClick={handleLogout}
+                >
+                  Salir
+                </button>
+              </div>
+            ) : null}
             <span className="cache-pill" title="Origen del catálogo Cache-First">
               ⚡ {catalogSource}
             </span>
@@ -407,7 +455,15 @@ export function App() {
 
           {appMode === 'admin' && (
             <>
-              {catalog ? (
+              {!isAdminAuthenticated ? (
+                <AuthGate
+                  requiredRole="ADMIN"
+                  currentSession={authSession}
+                  club={activeClub}
+                  onAuthenticated={(session) => setAuthSession(session)}
+                  onBackToStorefront={() => setAppMode('storefront')}
+                />
+              ) : catalog ? (
                 <ClubAdminView
                   catalog={catalog}
                   onCatalogUpdated={(updated) => {
@@ -437,14 +493,26 @@ export function App() {
           )}
 
           {appMode === 'staff' && (
-            <StaffScannerView
-              club={activeClub}
-              initialToken={scannerToken}
-              savedPasses={passes}
-              onRedeemed={(orderId, redeemedAt) => {
-                setPasses(markOfflinePassRedeemed(orderId, redeemedAt));
-              }}
-            />
+            <>
+              {!isStaffAuthenticated ? (
+                <AuthGate
+                  requiredRole="STAFF"
+                  currentSession={authSession}
+                  club={activeClub}
+                  onAuthenticated={(session) => setAuthSession(session)}
+                  onBackToStorefront={() => setAppMode('storefront')}
+                />
+              ) : (
+                <StaffScannerView
+                  club={activeClub}
+                  initialToken={scannerToken}
+                  savedPasses={passes}
+                  onRedeemed={(orderId, redeemedAt) => {
+                    setPasses(markOfflinePassRedeemed(orderId, redeemedAt));
+                  }}
+                />
+              )}
+            </>
           )}
         </main>
 

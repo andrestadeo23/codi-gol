@@ -6,6 +6,7 @@ import { env } from './config/env.js';
 import { checkDatabaseHealth } from './db/pool.js';
 import { checkRedisHealth } from './db/redis.js';
 import { createRateLimitMiddleware } from './middleware/rateLimit.js';
+import { authRouter } from './routes/auth.js';
 import { catalogRouter } from './routes/catalog.js';
 import { devSimulatorRouter } from './routes/devSimulator.js';
 import { ordersRouter } from './routes/orders.js';
@@ -50,6 +51,7 @@ export function createApp() {
           : env.corsOrigin.split(',').map((s) => s.trim()),
       methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
       allowedHeaders: [
+        'Authorization',
         'Content-Type',
         'Idempotency-Key',
         'If-None-Match',
@@ -104,6 +106,11 @@ export function createApp() {
     windowSeconds: 60,
     maxRequests: 180,
   });
+  const authLimiter = createRateLimitMiddleware({
+    keyPrefix: 'auth',
+    windowSeconds: 60,
+    maxRequests: 25,
+  });
 
   app.use('/api', globalLimiter);
 
@@ -127,6 +134,7 @@ export function createApp() {
     });
   });
 
+  app.use('/api/v1/auth', authLimiter, authRouter);
   app.use('/api/v1/catalog', catalogRouter);
   app.use('/api/v1/orders', ordersLimiter, ordersRouter);
   app.use('/api/v1/webhooks', webhookLimiter, webhooksRouter);

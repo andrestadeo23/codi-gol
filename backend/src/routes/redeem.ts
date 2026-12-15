@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import { requireStaffOrAdmin } from '../middleware/auth.js';
 import { redeemOrderByToken } from '../services/orderService.js';
 
 export const redeemRouter = Router();
@@ -13,7 +14,7 @@ const redeemSchema = z.object({
  * Valida la firma del QR y quema el pase de forma atómica (`PAID -> REDEEMED`).
  * Cualquier segundo intento devuelve `409 Conflict (ALREADY_REDEEMED)`.
  */
-redeemRouter.post('/', async (req, res, next) => {
+redeemRouter.post('/', requireStaffOrAdmin, async (req, res, next) => {
   try {
     const parsed = redeemSchema.safeParse(req.body);
     if (!parsed.success) {

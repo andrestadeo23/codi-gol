@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import { requireAdmin } from '../middleware/auth.js';
 import { idempotencyMiddleware } from '../middleware/idempotency.js';
 import {
   createOrder,
@@ -30,7 +31,7 @@ const uuidSchema = z.string().uuid();
  * GET /api/v1/orders
  * Resumen de ventas y órdenes recientes para el Panel de Administración del Club/Estadio.
  */
-ordersRouter.get('/', async (req, res, next) => {
+ordersRouter.get('/', requireAdmin, async (req, res, next) => {
   try {
     const rawLimit = Number(req.query.limit ?? 30);
     const limit = Number.isFinite(rawLimit) ? rawLimit : 30;

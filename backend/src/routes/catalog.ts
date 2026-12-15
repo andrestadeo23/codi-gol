@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import { requireAdmin } from '../middleware/auth.js';
 import {
   addCatalogItem,
   getCatalogWithCache,
@@ -65,7 +66,7 @@ catalogRouter.get('/', async (req, res, next) => {
  * POST /api/v1/catalog/club
  * Actualiza el perfil marca blanca del club/estadio activo o cambia a un preset.
  */
-catalogRouter.post('/club', async (req, res, next) => {
+catalogRouter.post('/club', requireAdmin, async (req, res, next) => {
   try {
     const parsed = updateClubSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -89,7 +90,7 @@ catalogRouter.post('/club', async (req, res, next) => {
  * POST /api/v1/catalog/items
  * Permite a la administración del club/estadio agregar entradas, alimentos/bebidas o souvenirs al catálogo.
  */
-catalogRouter.post('/items', async (req, res, next) => {
+catalogRouter.post('/items', requireAdmin, async (req, res, next) => {
   try {
     const parsed = createItemSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -113,9 +114,12 @@ catalogRouter.post('/items', async (req, res, next) => {
  * DELETE /api/v1/catalog/items/:id
  * Retira un producto del catálogo activo del club/estadio.
  */
-catalogRouter.delete('/items/:id', async (req, res, next) => {
+catalogRouter.delete('/items/:id', requireAdmin, async (req, res, next) => {
   try {
-    const removed = await removeCatalogItem(req.params.id);
+    const itemId = Array.isArray(req.params.id)
+      ? req.params.id[0]
+      : req.params.id;
+    const removed = await removeCatalogItem(itemId);
     if (!removed) {
       res.status(404).json({
         error: 'CATALOG_ITEM_NOT_FOUND',
@@ -135,7 +139,7 @@ catalogRouter.delete('/items/:id', async (req, res, next) => {
  * POST /api/v1/catalog/reset
  * Restaura los artículos predeterminados del club activo.
  */
-catalogRouter.post('/reset', async (_req, res, next) => {
+catalogRouter.post('/reset', requireAdmin, async (_req, res, next) => {
   try {
     await resetCatalogToDefaults();
     const { catalog } = await getCatalogWithCache();

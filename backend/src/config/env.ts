@@ -23,6 +23,10 @@ export interface EnvConfig {
   databaseUrl: string;
   redisUrl: string;
   qrSigningSecret: string;
+  authTokenSecret: string;
+  adminPasscode: string;
+  staffPasscode: string;
+  authTokenTtlSeconds: number;
   peyApiBaseUrl: string;
   peyApiKey: string;
   peyWebhookSecret: string;
@@ -34,6 +38,9 @@ export interface EnvConfig {
 }
 
 const DEFAULT_QR_SECRET = 'dev_codigol_hmac_256_secret_change_in_production';
+const DEFAULT_AUTH_TOKEN_SECRET = 'dev_codigol_auth_hmac_256_secret_change_in_prod';
+const DEFAULT_ADMIN_PASSCODE = 'admin-codi-2026';
+const DEFAULT_STAFF_PASSCODE = 'staff-codi-2026';
 const DEFAULT_PEY_WEBHOOK_SECRET = 'dev_pey_webhook_secret_key';
 const DEFAULT_PEY_API_KEY = 'dev_pey_sandbox_api_key';
 
@@ -62,6 +69,10 @@ export const env: EnvConfig = {
   redisUrl: process.env.REDIS_URL ?? 'redis://localhost:6379',
 
   qrSigningSecret: process.env.QR_SIGNING_SECRET ?? DEFAULT_QR_SECRET,
+  authTokenSecret: process.env.AUTH_TOKEN_SECRET ?? DEFAULT_AUTH_TOKEN_SECRET,
+  adminPasscode: process.env.ADMIN_PASSCODE ?? DEFAULT_ADMIN_PASSCODE,
+  staffPasscode: process.env.STAFF_PASSCODE ?? DEFAULT_STAFF_PASSCODE,
+  authTokenTtlSeconds: parseIntEnv(process.env.AUTH_TOKEN_TTL_SECONDS, 28_800),
 
   peyApiBaseUrl: (
     process.env.PEY_API_BASE_URL ?? 'https://api.pey.mx'
@@ -106,6 +117,13 @@ export function validateSecurityConfig(
     else warnings.push(msg);
   }
 
+  if (isWeakOrPlaceholderSecret(config.authTokenSecret)) {
+    const msg =
+      'AUTH_TOKEN_SECRET debe tener al menos 32 caracteres aleatorios y no usar valores por defecto.';
+    if (config.isProduction) errors.push(msg);
+    else warnings.push(msg);
+  }
+
   if (isWeakOrPlaceholderSecret(config.peyWebhookSecret)) {
     const msg =
       'PEY_WEBHOOK_SECRET debe tener al menos 32 caracteres aleatorios y no usar valores por defecto.';
@@ -114,6 +132,25 @@ export function validateSecurityConfig(
   }
 
   if (config.isProduction) {
+    if (
+      config.adminPasscode.trim().length < 10 ||
+      config.adminPasscode === DEFAULT_ADMIN_PASSCODE
+    ) {
+      errors.push(
+        'ADMIN_PASSCODE debe configurarse en producción con al menos 10 caracteres distintos al valor por defecto.'
+      );
+    }
+    if (
+      config.staffPasscode.trim().length < 8 ||
+      config.staffPasscode === DEFAULT_STAFF_PASSCODE
+    ) {
+      errors.push(
+        'STAFF_PASSCODE debe configurarse en producción con al menos 8 caracteres distintos al valor por defecto.'
+      );
+    }
+    if (config.adminPasscode === config.staffPasscode) {
+      errors.push('ADMIN_PASSCODE y STAFF_PASSCODE deben ser distintos en producción.');
+    }
     if (config.peyMockMode) {
       errors.push('PEY_MOCK_MODE no puede estar activo en NODE_ENV=production.');
     }
