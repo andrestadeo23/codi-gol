@@ -40,6 +40,7 @@ export interface OrderItemSnapshot {
 export interface OrderRecord {
   id: string;
   idempotency_key: string;
+  club_id: string | null;
   order_type: OrderType;
   customer_name: string;
   items: OrderItemSnapshot[];

@@ -34,7 +34,9 @@ ordersRouter.get('/', async (req, res, next) => {
   try {
     const rawLimit = Number(req.query.limit ?? 30);
     const limit = Number.isFinite(rawLimit) ? rawLimit : 30;
-    const summary = await listRecentOrdersAndSummary(limit);
+    const clubId =
+      typeof req.query.clubId === 'string' ? req.query.clubId : undefined;
+    const summary = await listRecentOrdersAndSummary(limit, clubId);
     res.status(200).json(summary);
   } catch (error) {
     next(error);

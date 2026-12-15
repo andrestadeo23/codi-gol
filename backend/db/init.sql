@@ -1,9 +1,54 @@
 -- CoDi Gol — Modelo de Datos Base (PostgreSQL)
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 
+CREATE TABLE IF NOT EXISTS clubs (
+    id VARCHAR(64) PRIMARY KEY,
+    club_name VARCHAR(80) NOT NULL,
+    short_name VARCHAR(32) NOT NULL,
+    stadium_name VARCHAR(80) NOT NULL,
+    city VARCHAR(60) NOT NULL,
+    event_name VARCHAR(120) NOT NULL,
+    event_date VARCHAR(60) NOT NULL,
+    emblem VARCHAR(8) NOT NULL,
+    primary_color VARCHAR(7) NOT NULL,
+    accent_color VARCHAR(7) NOT NULL,
+    tagline VARCHAR(160) NOT NULL,
+    is_preset BOOLEAN NOT NULL DEFAULT FALSE,
+    is_active BOOLEAN NOT NULL DEFAULT FALSE,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_clubs_single_active
+    ON clubs (is_active)
+    WHERE is_active = TRUE;
+
+CREATE TABLE IF NOT EXISTS catalog_items (
+    club_id VARCHAR(64) NOT NULL REFERENCES clubs(id) ON DELETE CASCADE,
+    id VARCHAR(80) NOT NULL,
+    order_type VARCHAR(20) NOT NULL CHECK (order_type IN ('TICKET', 'CONCESSION')),
+    section VARCHAR(20) NOT NULL CHECK (section IN ('TICKET', 'FOOD_DRINK', 'SOUVENIR')),
+    name VARCHAR(120) NOT NULL,
+    description VARCHAR(300) NOT NULL,
+    price NUMERIC(10, 2) NOT NULL CHECK (price > 0),
+    currency VARCHAR(3) NOT NULL DEFAULT 'MXN',
+    category VARCHAR(60) NOT NULL,
+    badge VARCHAR(40),
+    stock INTEGER CHECK (stock IS NULL OR stock >= 0),
+    meta JSONB,
+    is_default BOOLEAN NOT NULL DEFAULT FALSE,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (club_id, id)
+);
+
 CREATE TABLE IF NOT EXISTS orders (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     idempotency_key VARCHAR(64) UNIQUE NOT NULL,
+    club_id VARCHAR(64) REFERENCES clubs(id) ON DELETE SET NULL,
     order_type VARCHAR(20) NOT NULL CHECK (order_type IN ('TICKET', 'CONCESSION')),
     customer_name VARCHAR(120) NOT NULL,
     items JSONB NOT NULL,
@@ -28,6 +73,9 @@ CREATE TABLE IF NOT EXISTS payment_events (
     processed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+CREATE INDEX IF NOT EXISTS idx_catalog_items_club_active
+    ON catalog_items (club_id, is_active, is_default DESC, sort_order ASC, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_orders_club_id ON orders (club_id);
 CREATE INDEX IF NOT EXISTS idx_orders_status ON orders (status);
 CREATE INDEX IF NOT EXISTS idx_orders_pey_charge_id ON orders (pey_charge_id);
 CREATE INDEX IF NOT EXISTS idx_orders_created_at ON orders (created_at DESC);

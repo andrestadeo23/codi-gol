@@ -11,6 +11,7 @@ import { devSimulatorRouter } from './routes/devSimulator.js';
 import { ordersRouter } from './routes/orders.js';
 import { redeemRouter } from './routes/redeem.js';
 import { webhooksRouter, type RawBodyRequest } from './routes/webhooks.js';
+import { ClubNotFoundError } from './services/catalogService.js';
 import { DomainError } from './services/orderService.js';
 import { PeyClientError, peyClient } from './services/peyClient.js';
 
@@ -148,6 +149,14 @@ export function createApp() {
       res.status(400).json({
         error: 'INVALID_JSON',
         message: 'El cuerpo de la solicitud no contiene JSON válido.',
+      });
+      return;
+    }
+
+    if (err instanceof ClubNotFoundError) {
+      res.status(err.statusCode).json({
+        error: err.code,
+        message: err.message,
       });
       return;
     }

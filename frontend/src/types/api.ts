@@ -61,6 +61,7 @@ export interface OrderItemSnapshot {
 export interface OrderDTO {
   id: string;
   idempotencyKey: string;
+  clubId?: string | null;
   orderType: OrderType;
   customerName: string;
   items: OrderItemSnapshot[];

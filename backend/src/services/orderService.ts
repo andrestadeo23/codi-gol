@@ -15,7 +15,11 @@ import {
   sumCents,
   toCents,
 } from '../utils/money.js';
-import { findCatalogItemById, getActiveClubProfile } from './catalogService.js';
+import {
+  ensureCatalogPersistenceReady,
+  findCatalogItemById,
+  getActiveClubProfile,
+} from './catalogService.js';
 import { peyClient } from './peyClient.js';
 import {
   signRedemptionToken,
@@ -52,6 +56,7 @@ export interface CreateOrderInput {
 export interface OrderPublicDTO {
   id: string;
   idempotencyKey: string;
+  clubId: string | null;
   orderType: OrderType;
   customerName: string;
   items: OrderItemSnapshot[];
@@ -70,6 +75,7 @@ export function toOrderDTO(row: OrderRecord): OrderPublicDTO {
   return {
     id: row.id,
     idempotencyKey: row.idempotency_key,
+    clubId: row.club_id ?? null,
     orderType: row.order_type,
     customerName: row.customer_name,
     items: row.items,
@@ -99,11 +105,12 @@ function summarizeItems(items: OrderItemSnapshot[]): string {
 export async function createOrder(
   input: CreateOrderInput
 ): Promise<{ order: OrderPublicDTO; created: boolean }> {
+  const club = await getActiveClubProfile();
   const snapshots: OrderItemSnapshot[] = [];
   const subtotalCentsList: number[] = [];
 
   for (const item of input.items) {
-    const catalogItem = findCatalogItemById(item.catalogItemId);
+    const catalogItem = await findCatalogItemById(item.catalogItemId, club.id);
     if (!catalogItem) {
       throw new DomainError(
         'CATALOG_ITEM_NOT_FOUND',
@@ -165,6 +172,7 @@ export async function createOrder(
   const insertResult = await query<OrderRecord>(
     `INSERT INTO orders (
         idempotency_key,
+        club_id,
         order_type,
         customer_name,
         items,
@@ -172,10 +180,11 @@ export async function createOrder(
         status,
         expires_at
       )
-      VALUES ($1, $2, $3, $4::jsonb, $5, 'PENDING_PAYMENT', $6)
+      VALUES ($1, $2, $3, $4, $5::jsonb, $6, 'PENDING_PAYMENT', $7)
       RETURNING *`,
     [
       input.idempotencyKey,
+      club.id,
       input.orderType,
       input.customerName,
       JSON.stringify(snapshots),
@@ -185,7 +194,6 @@ export async function createOrder(
   );
 
   const pendingOrder = insertResult.rows[0];
-  const club = getActiveClubProfile();
   const isSouvenirOrder =
     input.orderType === 'CONCESSION' &&
     snapshots.every((s) => s.meta?.section === 'SOUVENIR');
@@ -266,13 +274,21 @@ function classifyOrderSection(
 }
 
 export async function listRecentOrdersAndSummary(
-  limit = 30
+  limit = 30,
+  clubId?: string
 ): Promise<OrdersDashboardSummary> {
+  await ensureCatalogPersistenceReady();
   const safeLimit = Math.max(1, Math.min(100, limit));
-  const result = await query<OrderRecord>(
-    `SELECT * FROM orders ORDER BY created_at DESC LIMIT $1`,
-    [safeLimit]
-  );
+  const normalizedClubId = clubId?.trim();
+  const result = normalizedClubId
+    ? await query<OrderRecord>(
+        `SELECT * FROM orders WHERE club_id = $1 ORDER BY created_at DESC LIMIT $2`,
+        [normalizedClubId, safeLimit]
+      )
+    : await query<OrderRecord>(
+        `SELECT * FROM orders ORDER BY created_at DESC LIMIT $1`,
+        [safeLimit]
+      );
 
   const orders = result.rows.map(toOrderDTO);
   let paidRevenueCents = 0;
