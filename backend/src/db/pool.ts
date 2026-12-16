@@ -1,8 +1,37 @@
 import { Pool, type PoolClient, type QueryResult, type QueryResultRow } from 'pg';
 import { env } from '../config/env.js';
 
+function resolveDatabaseSsl(databaseUrl: string): false | { rejectUnauthorized: boolean } {
+  const flag = process.env.DATABASE_SSL?.trim().toLowerCase();
+  if (flag === 'false' || flag === '0') return false;
+  if (flag === 'true' || flag === '1') return { rejectUnauthorized: false };
+
+  try {
+    const parsed = new URL(databaseUrl);
+    const sslMode = parsed.searchParams.get('sslmode')?.toLowerCase();
+    if (sslMode === 'disable') return false;
+    if (sslMode && sslMode !== 'disable') return { rejectUnauthorized: false };
+
+    const host = parsed.hostname.toLowerCase();
+    const isLocalOrInternal =
+      host === 'localhost' ||
+      host === '127.0.0.1' ||
+      host === '::1' ||
+      host.endsWith('.internal') ||
+      host === 'postgres';
+    if (env.isProduction && !isLocalOrInternal) {
+      return { rejectUnauthorized: false };
+    }
+  } catch {
+    // Fallback sin SSL si la URL no se puede parsear
+  }
+
+  return false;
+}
+
 export const pool = new Pool({
   connectionString: env.databaseUrl,
+  ssl: resolveDatabaseSsl(env.databaseUrl),
   max: 20,
   idleTimeoutMillis: 30_000,
   connectionTimeoutMillis: 5_000,

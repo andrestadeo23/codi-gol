@@ -26,7 +26,17 @@ export interface RedisStore {
   ping(): Promise<string>;
 }
 
+function formatSafeRedisTarget(redisUrl: string): string {
+  try {
+    const parsed = new URL(redisUrl);
+    return `${parsed.protocol}//${parsed.host}`;
+  } catch {
+    return 'redis';
+  }
+}
+
 export const redis = new Redis(env.redisUrl, {
+  family: 0, // Soporta IPv4 e IPv6 (necesario en Railway Private Networking)
   maxRetriesPerRequest: 2,
   enableReadyCheck: true,
   lazyConnect: true,
@@ -37,7 +47,7 @@ export const redis = new Redis(env.redisUrl, {
 });
 
 redis.on('connect', () => {
-  console.log('[Redis] Connected to', env.redisUrl);
+  console.log('[Redis] Connected to', formatSafeRedisTarget(env.redisUrl));
 });
 
 redis.on('error', (err) => {

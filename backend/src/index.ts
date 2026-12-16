@@ -26,8 +26,8 @@ void ensureCatalogPersistenceReady()
     );
   });
 
-const server = app.listen(env.port, () => {
-  console.log(`⚽ CoDi Gol Backend escuchando en http://localhost:${env.port}`);
+const server = app.listen(env.port, '0.0.0.0', () => {
+  console.log(`⚽ CoDi Gol Backend escuchando en http://0.0.0.0:${env.port}`);
   console.log(
     `   Entorno: ${env.nodeEnv} | Pey Mode: ${peyClient.isMockMode() ? 'MOCK' : 'LIVE'} | Simulador Webhook: ${env.isProduction ? 'OFF' : 'ON'}`
   );
